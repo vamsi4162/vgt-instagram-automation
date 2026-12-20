@@ -186,14 +186,11 @@ def _render_cover_slide(
     canvas = _load_template_frame(carousel_dir, "page_1.png", (7, 10, 18))
     draw = ImageDraw.Draw(canvas, "RGBA")
 
-    # Replace top-right static label
-    _draw_top_right_tag(draw, f"{article.category.upper()}  •  01/{total_slides:02d}", accent_rgb, (11, 16, 32))
+    # Top-right tag: clean category only (no slide numbers)
+    _draw_top_right_tag(draw, article.category.upper(), accent_rgb, (11, 16, 32))
 
-    # Replace placeholder eyebrow "GLOBAL TECH & AI BRIEF"
+    # Mask placeholder eyebrow "GLOBAL TECH & AI BRIEF" cleanly (no redundant category/source line)
     draw.rectangle((56, 186, 540, 240), fill=(4, 10, 26, 255))
-    eyebrow_text = f"{article.category.upper()}  •  {article.source.upper()}"
-    eyebrow_font = _load_font(22, "bold")
-    draw.text((73, 198), eyebrow_text[:44], font=eyebrow_font, fill=(*accent_rgb, 255))
 
     # Hero image framed neatly inside the Canva L-brackets
     hero_box = (88, 286, 992, 834)
@@ -268,20 +265,15 @@ def _render_breakdown_slide(
     bg_rgb = (11, 16, 32)
     draw = ImageDraw.Draw(canvas, "RGBA")
 
-    # Replace top-right static label
-    _draw_top_right_tag(
-        draw,
-        f"{article.category.upper()}  •  {slide_index:02d}/{total_slides:02d}",
-        accent_rgb,
-        bg_rgb,
-    )
+    # Top-right tag: clean category only (no slide numbers)
+    _draw_top_right_tag(draw, article.category.upper(), accent_rgb, bg_rgb)
 
     # Mask placeholder eyebrow & headline
     draw.rectangle((56, 162, 1020, 396), fill=(*bg_rgb, 255))
 
-    eyebrow = (label or f"KEY TAKEAWAY {slide_index - 1}").upper()
+    eyebrow = (label or "KEY TAKEAWAY").upper()
     e_font = _load_font(23, "extrabold")
-    draw.text((73, 182), f"SLIDE {slide_index:02d}  •  {eyebrow}", font=e_font, fill=(*accent_rgb, 255))
+    draw.text((73, 182), eyebrow, font=e_font, fill=(*accent_rgb, 255))
 
     heading = _extract_slide_heading(label, body_text, article.category.title())
     if slide_index == 2 and len(script.headline) <= 58:
@@ -292,7 +284,7 @@ def _render_breakdown_slide(
         draw.text((73, hy), line, font=h_font, fill=(248, 250, 252, 255))
         hy += int(getattr(h_font, "size", 46) * 1.18)
 
-    # Body editorial panel & translucent accent pill composited cleanly with RGBA overlay
+    # Body editorial panel composited cleanly with RGBA overlay
     panel_box = (92, 444, 1004, 1094)
     overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay, "RGBA")
@@ -303,20 +295,8 @@ def _render_breakdown_slide(
         outline=(*secondary_rgb, 95),
         width=2,
     )
-
-    # Accent pill inside card
-    pill_font = _load_font(20, "bold")
-    pill_text = f"POINT {slide_index - 1:02d} OF {total_slides - 2:02d}"
-    pb = od.textbbox((0, 0), pill_text, font=pill_font)
-    pw = pb[2] - pb[0]
-    od.rounded_rectangle(
-        (134, 488, 134 + pw + 34, 532),
-        radius=12,
-        fill=(*accent_rgb, 34),
-        outline=(*accent_rgb, 175),
-        width=2,
-    )
-    od.text((151, 498), pill_text, font=pill_font, fill=(*accent_rgb, 255))
+    # Minimal glowing accent bar inside card (replaces numbered slide/point pill)
+    od.rounded_rectangle((134, 498, 214, 505), radius=4, fill=(*accent_rgb, 235))
     canvas.alpha_composite(overlay)
     draw = ImageDraw.Draw(canvas, "RGBA")
 
@@ -330,7 +310,7 @@ def _render_breakdown_slide(
         start_size=44,
         min_size=30,
     )
-    by = 576
+    by = 548
     line_step = int(getattr(b_font, "size", 40) * 1.38)
     for line in b_lines:
         draw.text((134, by), line, font=b_font, fill=(238, 244, 255, 255))
@@ -379,8 +359,8 @@ def _render_outro_slide(
 
     draw = ImageDraw.Draw(canvas, "RGBA")
 
-    # Replace top-right static label
-    _draw_top_right_tag(draw, f"SLIDE {total_slides:02d}/{total_slides:02d}", accent_rgb, bg_rgb)
+    # Top-right tag: clean category only (no slide numbers)
+    _draw_top_right_tag(draw, article.category.upper(), accent_rgb, bg_rgb)
 
     # Mask purple placeholder VGT square cleanly
     draw.rectangle((350, 486, 730, 850), fill=(*bg_rgb, 255))
