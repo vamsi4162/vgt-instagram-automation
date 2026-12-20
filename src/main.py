@@ -28,9 +28,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Hourly Instagram Tech News Reel pipeline.")
     parser.add_argument(
         "--publisher",
-        choices=("meta", "zapier", "none"),
+        choices=("meta", "zapier", "host_only", "none"),
         default="meta",
-        help="Publishing backend (default: meta).",
+        help="Publishing backend (default: meta). 'host_only' uploads the MP4 to a public GitHub Release URL.",
     )
     parser.add_argument(
         "--dry-run",
@@ -46,7 +46,7 @@ def parse_args() -> argparse.Namespace:
         "--out-dir",
         type=Path,
         default=ROOT_DIR / "out",
-        help="Directory for rendered slides, audio, metadata, and reel.mp4.",
+        help="Directory for rendered frames, audio, metadata, and reel.mp4.",
     )
     return parser.parse_args()
 
@@ -67,7 +67,6 @@ def main() -> int:
     )
     script = build_reel_script(article, config)
 
-    # Save metadata alongside rendered Reel for easy inspection
     (out_dir / "article.json").write_text(
         json.dumps(article.to_dict(), indent=2), encoding="utf-8"
     )
@@ -84,6 +83,12 @@ def main() -> int:
         return 0
 
     video_url = host_video_publicly(mp4_path)
+    (out_dir / "video_url.txt").write_text(video_url, encoding="utf-8")
+    print(f"[main] Public Reel URL: {video_url}")
+
+    if args.publisher == "host_only":
+        print("[main] Host-only complete — ready for external publish.")
+        return 0
 
     if args.publisher == "meta":
         media_id = publish_via_meta_graph(video_url, script.caption, config)

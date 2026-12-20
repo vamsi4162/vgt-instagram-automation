@@ -1,17 +1,18 @@
-"""Render a modern, editorial 1080x1920 vertical Instagram Reel with real neural TTS."""
+"""True 30fps sub-pixel smooth vertical Instagram Reel renderer (no static PPT slides)."""
 
 from __future__ import annotations
 
 import asyncio
 import math
-import os
 import shutil
 import subprocess
-from datetime import datetime, timezone
+import wave
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
@@ -25,6 +26,16 @@ USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 )
+
+
+@dataclass
+class TimedSegment:
+    index: int
+    text: str
+    label: str
+    start: float
+    end: float
+    words: list[tuple[str, float, float]]  # (word, start, end)
 
 
 def _find_ffmpeg() -> str:
@@ -42,20 +53,15 @@ def _find_ffmpeg() -> str:
 
 
 def _load_font(size: int, weight: str = "regular") -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    """Load modern geometric sans fonts first, falling back cleanly across OSes."""
     font_map = {
         "extrabold": [
             str(FONTS_DIR / "PlusJakartaSans-ExtraBold.ttf"),
-            str(FONTS_DIR / "Inter-ExtraBold.ttf"),
-            str(FONTS_DIR / "Inter-Bold.ttf"),
             "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Black.ttf",
-            "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Bold.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
             "C:/Windows/Fonts/segoeuib.ttf",
         ],
         "bold": [
             str(FONTS_DIR / "PlusJakartaSans-Bold.ttf"),
-            str(FONTS_DIR / "Inter-Bold.ttf"),
             "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Bold.ttf",
             "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -63,17 +69,13 @@ def _load_font(size: int, weight: str = "regular") -> ImageFont.FreeTypeFont | I
         ],
         "medium": [
             str(FONTS_DIR / "PlusJakartaSans-Medium.ttf"),
-            str(FONTS_DIR / "Inter-Medium.ttf"),
             "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Medium.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             "C:/Windows/Fonts/segoeui.ttf",
         ],
         "regular": [
             str(FONTS_DIR / "PlusJakartaSans-Regular.ttf"),
-            str(FONTS_DIR / "Inter-Regular.ttf"),
             "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Regular.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
             "C:/Windows/Fonts/segoeui.ttf",
         ],
@@ -90,6 +92,16 @@ def _load_font(size: int, weight: str = "regular") -> ImageFont.FreeTypeFont | I
 def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
     h = hex_color.lstrip("#")
     return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _ease_out_cubic(x: float) -> float:
+    x = max(0.0, min(1.0, x))
+    return 1.0 - (1.0 - x) ** 3
+
+
+def _ease_in_out(x: float) -> float:
+    x = max(0.0, min(1.0, x))
+    return x * x * (3.0 - 2.0 * x)
 
 
 def _wrap_text(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_width: int) -> list[str]:
@@ -124,12 +136,20 @@ def _fetch_article_image(url: str | None) -> Image.Image | None:
         return None
 
 
+def _age_badge(hours: float) -> str:
+    if hours < 1:
+        mins = max(1, int(round(hours * 60)))
+        return f"{mins}m ago"
+    if hours < 24:
+        return f"{int(round(hours))}h ago"
+    return "TODAY"
+
+
 def _vertical_gradient_rgba(
     width: int,
     height: int,
     stops: list[tuple[float, tuple[int, int, int, int]]],
 ) -> Image.Image:
-    """Fast 1px-wide vertical gradient scaled across canvas."""
     strip = Image.new("RGBA", (1, height))
     pixels = strip.load()
     for y in range(height):
@@ -146,401 +166,45 @@ def _vertical_gradient_rgba(
     return strip.resize((width, height), resample=Image.Resampling.BILINEAR)
 
 
-def _add_subtle_grid(canvas: Image.Image, step: int = 72, alpha: int = 14) -> None:
-    overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    od = ImageDraw.Draw(overlay, "RGBA")
-    w, h = canvas.size
-    for x in range(0, w, step):
-        od.line([(x, 0), (x, h)], fill=(255, 255, 255, alpha), width=1)
-    for y in range(0, h, step):
-        od.line([(0, y), (w, y)], fill=(255, 255, 255, alpha), width=1)
-    canvas.alpha_composite(overlay)
+# ---------------------------------------------------------------------------
+# Timed neural TTS synthesis (per-segment for frame-accurate kinetic captions)
+# ---------------------------------------------------------------------------
 
-
-def _add_glow_orb(
-    canvas: Image.Image,
-    cx: int,
-    cy: int,
-    radius: int,
-    rgb: tuple[int, int, int],
-    alpha: int = 85,
-) -> None:
-    glow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-    gd = ImageDraw.Draw(glow, "RGBA")
-    gd.ellipse([(cx - radius, cy - radius), (cx + radius, cy + radius)], fill=(*rgb, alpha))
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=int(radius * 0.48)))
-    canvas.alpha_composite(glow)
-
-
-def _age_badge(hours: float) -> str:
-    if hours < 1:
-        mins = max(1, int(round(hours * 60)))
-        return f"{mins}m ago"
-    if hours < 24:
-        return f"{int(round(hours))}h ago"
-    return datetime.now(timezone.utc).strftime("%d %b")
-
-
-def _draw_top_bar(
-    canvas: Image.Image,
-    config: dict[str, Any],
-    badge_text: str,
-    step_index: int,
-    total_steps: int,
-) -> None:
-    w = canvas.width
-    margin = 68
-    accent = _hex_to_rgb(config["brand"]["accent_color"])
-    handle = config["brand"]["handle"]
-    d = ImageDraw.Draw(canvas, "RGBA")
-
-    # Top story segments (kept cleanly below Instagram Reels top UI)
-    gap = 12
-    seg_w = (w - margin * 2 - gap * (total_steps - 1)) // total_steps
-    for i in range(total_steps):
-        x0 = margin + i * (seg_w + gap)
-        x1 = x0 + seg_w
-        fill = (*accent, 255) if i <= step_index else (255, 255, 255, 85)
-        d.rounded_rectangle([(x0, 96), (x1, 104)], radius=4, fill=fill)
-
-    # Glass badge with glowing live dot
-    pill_font = _load_font(26, weight="bold")
-    tb = d.textbbox((0, 0), badge_text.upper(), font=pill_font)
-    pw = tb[2] - tb[0] + 78
-    ph = 58
-    d.rounded_rectangle(
-        [(margin, 134), (margin + pw, 134 + ph)],
-        radius=29,
-        fill=(10, 14, 26, 200),
-        outline=(255, 255, 255, 55),
-        width=2,
+def _decode_to_float_mono(ffmpeg_exe: str, audio_file: Path, sr: int = 24000) -> np.ndarray:
+    """Decode any audio file to normalized float32 mono PCM at `sr` Hz."""
+    proc = subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-i",
+            str(audio_file),
+            "-ac",
+            "1",
+            "-ar",
+            str(sr),
+            "-f",
+            "f32le",
+            "pipe:1",
+        ],
+        capture_output=True,
     )
-    d.ellipse([(margin + 22, 154), (margin + 38, 170)], fill=(*accent, 255))
-    d.text((margin + 52, 146), badge_text.upper(), font=pill_font, fill=(255, 255, 255, 255))
-
-    # Sleek handle chip on right
-    hf = _load_font(26, weight="bold")
-    hb = d.textbbox((0, 0), handle, font=hf)
-    hw = hb[2] - hb[0] + 44
-    d.rounded_rectangle(
-        [(w - margin - hw, 134), (w - margin, 134 + ph)],
-        radius=29,
-        fill=(10, 14, 26, 190),
-        outline=(255, 255, 255, 45),
-        width=2,
-    )
-    d.text((w - margin - hw + 22, 146), handle, font=hf, fill=(226, 236, 255, 255))
+    if proc.returncode != 0 or not proc.stdout:
+        raise RuntimeError(f"Failed decoding audio {audio_file}")
+    return np.frombuffer(proc.stdout, dtype=np.float32).copy()
 
 
-def _render_slide_1(
-    article: Article,
-    script: ReelScript,
-    config: dict[str, Any],
-    hero_img: Image.Image | None,
-    out_path: Path,
-) -> None:
-    """Full-bleed editorial cover with dramatic gradient scrim & Reels-safe typography."""
-    w, h = int(config["video"]["width"]), int(config["video"]["height"])
-    accent = _hex_to_rgb(config["brand"]["accent_color"])
-    secondary = _hex_to_rgb(config["brand"]["secondary_accent"])
-    margin = 68
-
-    canvas = Image.new("RGBA", (w, h), (7, 10, 18, 255))
-    if hero_img:
-        hero_h = int(h * 0.64)
-        top_photo = ImageOps.fit(hero_img, (w, hero_h), method=Image.Resampling.LANCZOS).convert("RGBA")
-        # Subtle blurred ambient continuation behind lower half
-        low_blur = ImageOps.fit(hero_img, (w, h), method=Image.Resampling.LANCZOS).filter(
-            ImageFilter.GaussianBlur(radius=60)
-        ).convert("RGBA")
-        canvas.alpha_composite(low_blur)
-        canvas.alpha_composite(_vertical_gradient_rgba(w, h, [(0.0, (7, 10, 18, 190)), (1.0, (6, 8, 15, 245))]))
-        canvas.alpha_composite(top_photo, (0, 0))
-        # Multi-stop cinematic scrim fading photo seamlessly into deep obsidian
-        scrim = _vertical_gradient_rgba(
-            w,
-            h,
-            [
-                (0.0, (6, 9, 18, 175)),
-                (0.16, (6, 9, 18, 45)),
-                (0.36, (6, 9, 18, 30)),
-                (0.50, (6, 9, 18, 195)),
-                (0.62, (6, 9, 18, 245)),
-                (1.0, (6, 8, 15, 255)),
-            ],
-        )
-        canvas.alpha_composite(scrim)
-        _add_glow_orb(canvas, 180, 1180, 320, accent, alpha=38)
-        _add_glow_orb(canvas, 920, 1460, 300, secondary, alpha=42)
-    else:
-        _add_glow_orb(canvas, 220, 420, 420, secondary, alpha=70)
-        _add_glow_orb(canvas, 860, 1340, 420, accent, alpha=60)
-        _add_subtle_grid(canvas, step=72, alpha=16)
-
-    _draw_top_bar(canvas, config, article.category, 0, 3)
-    d = ImageDraw.Draw(canvas, "RGBA")
-
-    # Source + recency meta line directly above headline
-    y = 920 if hero_img else 660
-    meta_font = _load_font(30, weight="bold")
-    meta_text = f"{article.source.upper()}  •  {_age_badge(article.age_hours).upper()}"
-    d.rounded_rectangle([(margin, y), (margin + 56, y + 6)], radius=3, fill=(*accent, 255))
-    d.text((margin + 74, y - 16), meta_text, font=meta_font, fill=(*accent, 255))
-    y += 52
-
-    # Punchy display headline
-    head_font = _load_font(74 if len(script.headline) < 62 else 64, weight="extrabold")
-    head_lines = _wrap_text(d, script.headline, head_font, w - margin * 2)[:4]
-    line_step = int(head_font.size * 1.15)
-    for line in head_lines:
-        # Subtle shadow for crisp legibility
-        d.text((margin + 2, y + 4), line, font=head_font, fill=(0, 0, 0, 160))
-        d.text((margin, y), line, font=head_font, fill=(255, 255, 255, 255))
-        y += line_step
-
-    y += 30
-    # Teaser deck
-    teaser_font = _load_font(38, weight="medium")
-    teaser_lines = _wrap_text(d, script.teaser, teaser_font, w - margin * 2)[:3]
-    for line in teaser_lines:
-        d.text((margin, y), line, font=teaser_font, fill=(203, 213, 232, 245))
-        y += 54
-
-    # Sleek divider + cue anchored near bottom safe zone (above Reels overlay)
-    cue_y = 1650
-    d.line([(margin, cue_y), (w - margin, cue_y)], fill=(255, 255, 255, 42), width=2)
-    cue_font = _load_font(30, weight="bold")
-    d.text((margin, cue_y + 28), "KEY TAKEAWAYS NEXT", font=cue_font, fill=(*accent, 240))
-    d.text((w - margin - 38, cue_y + 26), "→", font=_load_font(36, weight="bold"), fill=(255, 255, 255, 230))
-
-    canvas.convert("RGB").save(out_path, "PNG")
-
-
-def _render_slide_2(
-    article: Article,
-    script: ReelScript,
-    config: dict[str, Any],
-    hero_img: Image.Image | None,
-    out_path: Path,
-) -> None:
-    """Modern glassmorphic 3-point breakdown with mini hero continuity header."""
-    w, h = int(config["video"]["width"]), int(config["video"]["height"])
-    accent = _hex_to_rgb(config["brand"]["accent_color"])
-    secondary = _hex_to_rgb(config["brand"]["secondary_accent"])
-    margin = 68
-
-    canvas = Image.new("RGBA", (w, h), (7, 10, 18, 255))
-    if hero_img:
-        bg = ImageOps.fit(hero_img, (w, h), method=Image.Resampling.LANCZOS).filter(
-            ImageFilter.GaussianBlur(radius=65)
-        ).convert("RGBA")
-        canvas.alpha_composite(bg)
-        canvas.alpha_composite(_vertical_gradient_rgba(w, h, [(0.0, (7, 10, 18, 215)), (1.0, (6, 8, 15, 245))]))
-    _add_glow_orb(canvas, 900, 320, 380, secondary, alpha=52)
-    _add_glow_orb(canvas, 160, 1480, 380, accent, alpha=42)
-    _add_subtle_grid(canvas, step=72, alpha=12)
-
-    _draw_top_bar(canvas, config, "KEY TAKEAWAYS", 1, 3)
-    d = ImageDraw.Draw(canvas, "RGBA")
-
-    # Compact editorial header recap with mini thumbnail
-    header_y = 248
-    if hero_img:
-        thumb_sz = 132
-        thumb = ImageOps.fit(hero_img, (thumb_sz, thumb_sz), method=Image.Resampling.LANCZOS).convert("RGBA")
-        mask = Image.new("L", (thumb_sz, thumb_sz), 0)
-        ImageDraw.Draw(mask).rounded_rectangle([(0, 0), (thumb_sz, thumb_sz)], radius=24, fill=255)
-        canvas.paste(thumb, (margin, header_y), mask)
-        d.rounded_rectangle(
-            [(margin, header_y), (margin + thumb_sz, header_y + thumb_sz)],
-            radius=24,
-            outline=(255, 255, 255, 65),
-            width=2,
-        )
-        tx = margin + thumb_sz + 32
-    else:
-        tx = margin
-
-    d.text((tx, header_y + 2), "THE BREAKDOWN", font=_load_font(26, weight="bold"), fill=(*accent, 255))
-    mini_font = _load_font(31, weight="bold")
-    mini_lines = _wrap_text(d, script.headline, mini_font, w - margin - tx)
-    if len(mini_lines) > 2:
-        mini_lines = mini_lines[:2]
-        mini_lines[1] = mini_lines[1].rstrip(" .,;:-") + "…"
-    my = header_y + 42
-    for line in mini_lines:
-        d.text((tx, my), line, font=mini_font, fill=(245, 248, 255, 255))
-        my += 42
-
-    # 3 spacious glass cards filling the vertical sweet spot cleanly
-    card_top = 456
-    card_bottom_limit = 1560
-    available = card_bottom_limit - card_top
-    gap = 40
-    card_h = (available - gap * 2) // 3  # ~341px per card for bold balanced rhythm
-
-    num_font = _load_font(32, weight="extrabold")
-    bullet_font = _load_font(42, weight="medium")
-
-    for idx, bullet in enumerate(script.bullets[:3]):
-        y0 = card_top + idx * (card_h + gap)
-        y1 = y0 + card_h
-
-        # Glass card surface
-        d.rounded_rectangle(
-            [(margin, y0), (w - margin, y1)],
-            radius=32,
-            fill=(16, 22, 38, 212),
-            outline=(255, 255, 255, 38),
-            width=2,
-        )
-        # Sleek glowing left accent bar (inset cleanly inside card)
-        d.rounded_rectangle(
-            [(margin + 28, y0 + 38), (margin + 36, y1 - 38)],
-            radius=4,
-            fill=(*accent, 245) if idx % 2 == 0 else (*secondary, 245),
-        )
-        # Number label + text with generous right padding (60px inside card)
-        d.text(
-            (margin + 68, y0 + 40),
-            f"0{idx + 1}",
-            font=num_font,
-            fill=(*accent, 255) if idx % 2 == 0 else (165, 180, 252, 255),
-        )
-        text_max_w = w - margin - 60 - (margin + 68)
-        lines = _wrap_text(d, bullet, bullet_font, text_max_w)[:4]
-        text_y = y0 + 96
-        for line in lines:
-            d.text((margin + 68, text_y), line, font=bullet_font, fill=(241, 245, 255, 255))
-            text_y += 54
-
-    # Attribution bar near bottom safe zone
-    attr_y = 1650
-    d.line([(margin, attr_y), (w - margin, attr_y)], fill=(255, 255, 255, 42), width=2)
-    d.text(
-        (margin, attr_y + 28),
-        f"SOURCE: {article.source.upper()}",
-        font=_load_font(28, weight="bold"),
-        fill=(195, 210, 235, 240),
-    )
-    right_label = "FULL LINK IN CAPTION"
-    right_font = _load_font(24, weight="medium")
-    rb = d.textbbox((0, 0), right_label, font=right_font)
-    d.text(
-        (w - margin - (rb[2] - rb[0]), attr_y + 30),
-        right_label,
-        font=right_font,
-        fill=(148, 163, 194, 220),
-    )
-
-    canvas.convert("RGB").save(out_path, "PNG")
-
-
-def _render_slide_3(
-    article: Article,
-    config: dict[str, Any],
-    hero_img: Image.Image | None,
-    out_path: Path,
-) -> None:
-    """Minimalist high-contrast branded outro card."""
-    w, h = int(config["video"]["width"]), int(config["video"]["height"])
-    accent = _hex_to_rgb(config["brand"]["accent_color"])
-    secondary = _hex_to_rgb(config["brand"]["secondary_accent"])
-    monogram = config["brand"].get("monogram", "VGT")
-    display_name = config["brand"]["display_name"]
-    handle = config["brand"]["handle"]
-    cx = w // 2
-
-    canvas = Image.new("RGBA", (w, h), (7, 10, 18, 255))
-    if hero_img:
-        bg = ImageOps.fit(hero_img, (w, h), method=Image.Resampling.LANCZOS).filter(
-            ImageFilter.GaussianBlur(radius=75)
-        ).convert("RGBA")
-        canvas.alpha_composite(bg)
-        canvas.alpha_composite(_vertical_gradient_rgba(w, h, [(0.0, (7, 10, 18, 225)), (1.0, (5, 7, 14, 248))]))
-
-    _add_glow_orb(canvas, cx, 780, 340, accent, alpha=68)
-    _add_glow_orb(canvas, cx, 880, 380, secondary, alpha=50)
-    _add_subtle_grid(canvas, step=72, alpha=14)
-
-    _draw_top_bar(canvas, config, "HOURLY DROPS", 2, 3)
-    d = ImageDraw.Draw(canvas, "RGBA")
-
-    def _center(y: int, text: str, font: ImageFont.ImageFont, fill: tuple[int, ...]) -> None:
-        tb = d.textbbox((0, 0), text, font=font)
-        d.text((cx - (tb[2] - tb[0]) // 2, y), text, font=font, fill=fill)
-
-    # Geometric concentric emblem
-    d.ellipse([(cx - 170, 560), (cx + 170, 900)], outline=(*accent, 55), width=2)
-    d.ellipse([(cx - 126, 604), (cx + 126, 856)], fill=(12, 18, 34, 240), outline=(*accent, 210), width=4)
-    _center(688, monogram, _load_font(78, weight="extrabold"), (255, 255, 255, 255))
-
-    _center(965, display_name, _load_font(76, weight="extrabold"), (255, 255, 255, 255))
-    _center(1062, handle, _load_font(44, weight="bold"), (*accent, 255))
-    _center(1152, "Breaking tech news & new launches", _load_font(38, weight="medium"), (203, 213, 232, 245))
-    _center(1206, "delivered every single hour.", _load_font(38, weight="medium"), (203, 213, 232, 245))
-
-    # Solid high-contrast CTA pill
-    cta_text = "FOLLOW FOR HOURLY DROPS"
-    cta_font = _load_font(32, weight="extrabold")
-    cb = d.textbbox((0, 0), cta_text, font=cta_font)
-    cw = cb[2] - cb[0] + 104
-    ch = 92
-    d.rounded_rectangle([(cx - cw // 2, 1320), (cx + cw // 2, 1320 + ch)], radius=46, fill=(*accent, 255))
-    d.text((cx - (cb[2] - cb[0]) // 2, 1347), cta_text, font=cta_font, fill=(6, 10, 20, 255))
-
-    _center(1640, f"NEXT UPDATE IN 1 HOUR  •  SOURCE: {article.source.upper()}", _load_font(26, weight="bold"), (148, 163, 194, 220))
-
-    canvas.convert("RGB").save(out_path, "PNG")
-
-
-def _get_media_duration(ffmpeg_exe: str, media_path: Path) -> float | None:
-    proc = subprocess.run([ffmpeg_exe, "-i", str(media_path)], capture_output=True, text=True)
-    output = proc.stderr + "\n" + proc.stdout
-    for line in output.splitlines():
-        if "Duration:" in line:
-            part = line.split("Duration:")[1].split(",")[0].strip()
-            hms = part.split(":")
-            if len(hms) == 3:
-                return float(hms[0]) * 3600 + float(hms[1]) * 60 + float(hms[2])
-    return None
-
-
-def _try_kokoro(text: str, config: dict[str, Any], out_wav: Path) -> bool:
+def _init_kokoro() -> Any | None:
     model_path = MODELS_DIR / "kokoro-v1.0.int8.onnx"
     voices_path = MODELS_DIR / "voices-v1.0.bin"
     if not (model_path.exists() and voices_path.exists()):
-        print("[tts] Kokoro model files not found in models/, skipping Kokoro.")
-        return False
+        return None
     try:
-        import soundfile as sf  # type: ignore
         from kokoro_onnx import Kokoro  # type: ignore
 
-        kokoro = Kokoro(str(model_path), str(voices_path))
-        voice = config["video"].get("kokoro_voice", "am_michael")
-        speed = float(config["video"].get("kokoro_speed", 1.06))
-        samples, sample_rate = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
-        sf.write(str(out_wav), samples, sample_rate)
-        if out_wav.exists() and out_wav.stat().st_size > 8000:
-            print(f"[tts] Generated Kokoro neural voiceover ({voice}, {out_wav.stat().st_size // 1024} KB).")
-            return True
+        return Kokoro(str(model_path), str(voices_path))
     except Exception as exc:
-        print(f"[tts] Kokoro failed ({exc}); falling back.")
-    return False
-
-
-def _try_gtts(text: str, out_mp3: Path) -> bool:
-    try:
-        from gtts import gTTS  # type: ignore
-
-        tts = gTTS(text=text, lang="en", tld="com", slow=False)
-        tts.save(str(out_mp3))
-        if out_mp3.exists() and out_mp3.stat().st_size > 4000:
-            print(f"[tts] Generated gTTS backup voiceover ({out_mp3.stat().st_size // 1024} KB).")
-            return True
-    except Exception as exc:
-        print(f"[tts] gTTS failed ({exc}); falling back.")
-    return False
+        print(f"[tts] Kokoro init failed ({exc}); will try backups.")
+        return None
 
 
 async def _edge_save(text: str, voice: str, out_mp3: Path) -> None:
@@ -550,53 +214,441 @@ async def _edge_save(text: str, voice: str, out_mp3: Path) -> None:
     await communicate.save(str(out_mp3))
 
 
-def _try_edge_tts(text: str, config: dict[str, Any], out_mp3: Path) -> bool:
-    voice = config["video"].get("edge_voice", "en-US-AndrewNeural")
-    try:
-        asyncio.run(_edge_save(text, voice, out_mp3))
-        if out_mp3.exists() and out_mp3.stat().st_size > 4000:
-            print(f"[tts] Generated edge-tts voiceover ({voice}).")
-            return True
-    except Exception as exc:
-        print(f"[tts] edge-tts failed ({exc}).")
-    return False
-
-
-def _generate_voiceover(
+def _synthesize_segment(
     text: str,
+    idx: int,
     config: dict[str, Any],
-    out_dir: Path,
+    kokoro: Any | None,
     ffmpeg_exe: str,
-) -> tuple[Path, float]:
-    """Guaranteed non-silent voiceover cascade: Kokoro (local) -> gTTS -> edge-tts."""
-    wav_path = out_dir / "voiceover.wav"
-    mp3_path = out_dir / "voiceover.mp3"
+    out_dir: Path,
+    sr: int = 24000,
+) -> np.ndarray:
+    """Synthesize one segment into float32 mono samples at `sr` Hz."""
+    if kokoro is not None:
+        try:
+            voice = config["video"].get("kokoro_voice", "am_michael")
+            speed = float(config["video"].get("kokoro_speed", 1.06))
+            samples, k_sr = kokoro.create(text, voice=voice, speed=speed, lang="en-us")
+            arr = np.asarray(samples, dtype=np.float32).reshape(-1)
+            if k_sr != sr and len(arr) > 0:
+                tmp_in = out_dir / f"seg_{idx}_raw.wav"
+                import soundfile as sf  # type: ignore
 
-    preferred = config["video"].get("tts_engine", "kokoro")
-    order = ["kokoro", "gtts", "edge"] if preferred == "kokoro" else ["edge", "kokoro", "gtts"]
+                sf.write(str(tmp_in), arr, k_sr)
+                arr = _decode_to_float_mono(ffmpeg_exe, tmp_in, sr=sr)
+            if len(arr) > int(sr * 0.2):
+                return arr
+        except Exception as exc:
+            print(f"[tts] Kokoro segment {idx} failed ({exc}); trying gTTS.")
 
-    chosen: Path | None = None
-    for engine in order:
-        if engine == "kokoro" and _try_kokoro(text, config, wav_path):
-            chosen = wav_path
-            break
-        if engine == "gtts" and _try_gtts(text, mp3_path):
-            chosen = mp3_path
-            break
-        if engine == "edge" and _try_edge_tts(text, config, mp3_path):
-            chosen = mp3_path
-            break
+    # Backup 1: gTTS
+    try:
+        from gtts import gTTS  # type: ignore
 
-    if not chosen:
-        raise RuntimeError(
-            "All TTS engines (Kokoro, gTTS, edge-tts) failed. Refusing to render a silent Reel."
+        mp3_path = out_dir / f"seg_{idx}.mp3"
+        gTTS(text=text, lang="en", tld="com", slow=False).save(str(mp3_path))
+        arr = _decode_to_float_mono(ffmpeg_exe, mp3_path, sr=sr)
+        if len(arr) > int(sr * 0.2):
+            return arr
+    except Exception as exc:
+        print(f"[tts] gTTS segment {idx} failed ({exc}); trying edge-tts.")
+
+    # Backup 2: edge-tts
+    try:
+        mp3_path = out_dir / f"seg_{idx}_edge.mp3"
+        asyncio.run(_edge_save(text, config["video"].get("edge_voice", "en-US-AndrewNeural"), mp3_path))
+        arr = _decode_to_float_mono(ffmpeg_exe, mp3_path, sr=sr)
+        if len(arr) > int(sr * 0.2):
+            return arr
+    except Exception as exc:
+        print(f"[tts] edge-tts segment {idx} failed ({exc}).")
+
+    raise RuntimeError(f"All TTS engines failed on segment {idx}: {text[:60]}")
+
+
+def _allocate_word_timings(text: str, start: float, end: float) -> list[tuple[str, float, float]]:
+    """Weight word durations slightly by character length for natural sync."""
+    words = text.split()
+    if not words:
+        return []
+    weights = [max(2.0, float(len(w.strip(".,!?;:"))) + (1.8 if w.endswith((",", ";")) else 0.0)) for w in words]
+    total_w = sum(weights)
+    dur = max(0.2, end - start)
+    t = start
+    timed: list[tuple[str, float, float]] = []
+    for w, wt in zip(words, weights):
+        wd = dur * (wt / total_w)
+        timed.append((w, t, t + wd))
+        t += wd
+    return timed
+
+
+def _build_ambient_bed(total_samples: int, sr: int) -> np.ndarray:
+    """Subtle, warm, royalty-free tech ambient synth pad ducked softly beneath speech."""
+    t = np.arange(total_samples, dtype=np.float32) / float(sr)
+    # Soft A-minor-9th pad (warm low frequencies, zero harsh buzz)
+    chord = (
+        0.42 * np.sin(2.0 * np.pi * 110.0 * t)
+        + 0.24 * np.sin(2.0 * np.pi * 164.81 * t)
+        + 0.18 * np.sin(2.0 * np.pi * 220.0 * t)
+        + 0.12 * np.sin(2.0 * np.pi * 261.63 * t)
+        + 0.08 * np.sin(2.0 * np.pi * 329.63 * t)
+    )
+    # Gentle slow breathing swell + very subtle rhythmic pulse
+    lfo = 0.65 + 0.35 * np.sin(2.0 * np.pi * 0.18 * t)
+    pulse = 0.85 + 0.15 * np.sin(2.0 * np.pi * 1.5 * t)
+    bed = chord * lfo * pulse
+
+    # Fade in/out smoothly
+    fade_len = min(total_samples // 4, int(sr * 1.2))
+    if fade_len > 0:
+        bed[:fade_len] *= np.linspace(0.0, 1.0, fade_len, dtype=np.float32)
+        bed[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
+
+    # Very subtle (~-27 dB) so voice stays crystal clear
+    peak = float(np.max(np.abs(bed))) or 1.0
+    return (bed / peak) * 0.042
+
+
+def _write_wav_int16(path: Path, samples: np.ndarray, sr: int) -> None:
+    clipped = np.clip(samples, -1.0, 1.0)
+    pcm = (clipped * 32767.0).astype(np.int16)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+
+def _build_timed_audio(
+    script: ReelScript,
+    config: dict[str, Any],
+    ffmpeg_exe: str,
+    out_dir: Path,
+    fps: int,
+) -> tuple[Path, list[TimedSegment], float, np.ndarray]:
+    """Synthesize segments, build master audio mix, and compute per-frame RMS envelope."""
+    sr = 24000
+    kokoro = _init_kokoro()
+    lead_pad = int(sr * 0.32)
+    inter_pause = int(sr * 0.22)
+    outro_tail = int(sr * 1.35)
+
+    voice_chunks: list[np.ndarray] = [np.zeros(lead_pad, dtype=np.float32)]
+    cursor = lead_pad
+    timed_segments: list[TimedSegment] = []
+
+    for i, seg_text in enumerate(script.segments):
+        seg_samples = _synthesize_segment(seg_text, i, config, kokoro, ffmpeg_exe, out_dir, sr=sr)
+        # Trim tiny dead silence edges gently
+        abs_s = np.abs(seg_samples)
+        peak = float(np.max(abs_s)) or 1.0
+        seg_samples = (seg_samples / peak) * 0.88
+        start_s = cursor / sr
+        voice_chunks.append(seg_samples)
+        cursor += len(seg_samples)
+        end_s = cursor / sr
+        label = script.fact_labels[i] if i < len(script.fact_labels) else "TECH UPDATE"
+        timed_segments.append(
+            TimedSegment(
+                index=i,
+                text=seg_text,
+                label=label,
+                start=start_s,
+                end=end_s,
+                words=_allocate_word_timings(seg_text, start_s, end_s),
+            )
         )
+        if i < len(script.segments) - 1:
+            voice_chunks.append(np.zeros(inter_pause, dtype=np.float32))
+            cursor += inter_pause
 
-    dur = _get_media_duration(ffmpeg_exe, chosen)
-    if not dur or dur < 2.0:
-        raise RuntimeError(f"Generated voiceover looks invalid (duration={dur}).")
-    print(f"[tts] Final voiceover duration: {dur:.2f}s ({chosen.name})")
-    return chosen, dur
+    voice_chunks.append(np.zeros(outro_tail, dtype=np.float32))
+    voice_track = np.concatenate(voice_chunks)
+    total_dur = len(voice_track) / float(sr)
+
+    # Save raw voice-only track for inspection & mix subtle ambient pad underneath
+    voice_wav = out_dir / "voiceover.wav"
+    _write_wav_int16(voice_wav, voice_track, sr)
+
+    ambient = _build_ambient_bed(len(voice_track), sr)
+    master = voice_track + ambient
+    master_wav = out_dir / "master_audio.wav"
+    _write_wav_int16(master_wav, master, sr)
+
+    # Compute smooth per-frame RMS energy strictly from voice_track (for live waveform)
+    num_frames = int(math.ceil(total_dur * fps))
+    hop = max(1, sr // fps)
+    rms = np.zeros(num_frames, dtype=np.float32)
+    for fi in range(num_frames):
+        s0 = fi * hop
+        s1 = min(len(voice_track), s0 + hop)
+        if s1 > s0:
+            rms[fi] = float(np.sqrt(np.mean(voice_track[s0:s1] ** 2)))
+    max_rms = float(np.percentile(rms, 96)) if len(rms) > 0 else 1.0
+    if max_rms > 1e-6:
+        rms = np.clip(rms / max_rms, 0.0, 1.0)
+    # Mild temporal smoothing so equalizer bars glide gracefully
+    smooth_rms = np.copy(rms)
+    for fi in range(1, len(rms)):
+        smooth_rms[fi] = 0.52 * smooth_rms[fi - 1] + 0.48 * rms[fi]
+
+    print(
+        f"[tts] Built {len(timed_segments)} timed segments via "
+        f"{'Kokoro (am_michael)' if kokoro else 'backup TTS'} | total={total_dur:.2f}s"
+    )
+    return master_wav, timed_segments, total_dur, smooth_rms
+
+
+# ---------------------------------------------------------------------------
+# Sub-pixel smooth 30fps compositor (zero zoompan shake, zero static PPT look)
+# ---------------------------------------------------------------------------
+
+def _build_master_hero_canvas(hero_img: Image.Image | None, w: int, h: int, config: dict[str, Any]) -> Image.Image:
+    """Create a large oversampled hero canvas for silky sub-pixel zoom/pan."""
+    ow, oh = int(w * 1.28), int(h * 1.28)
+    accent = _hex_to_rgb(config["brand"]["accent_color"])
+    secondary = _hex_to_rgb(config["brand"]["secondary_accent"])
+
+    if hero_img:
+        canvas = ImageOps.fit(hero_img, (ow, oh), method=Image.Resampling.LANCZOS).convert("RGB")
+        # Gentle richness grade so typography pops cleanly
+        arr = np.asarray(canvas, dtype=np.float32)
+        arr *= 0.86
+        canvas = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGB")
+        return canvas
+
+    # Stylized atmospheric dark backdrop when article has no photo
+    base = Image.new("RGBA", (ow, oh), (7, 10, 18, 255))
+    glow = Image.new("RGBA", (ow, oh), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow, "RGBA")
+    gd.ellipse([(-100, 120), (880, 1080)], fill=(*secondary, 110))
+    gd.ellipse([(540, 1120), (1560, 2240)], fill=(*accent, 95))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=170))
+    base.alpha_composite(glow)
+    return base.convert("RGB")
+
+
+def _sample_subpixel_camera(
+    master_hero: Image.Image,
+    w: int,
+    h: int,
+    zoom: float,
+    pan_x: float,
+    pan_y: float,
+) -> Image.Image:
+    """Floating-point sub-pixel crop/zoom via EXTENT transform (zero pixel-snapping shake)."""
+    mw, mh = master_hero.size
+    crop_w = mw / zoom
+    crop_h = mh / zoom
+    max_dx = max(0.0, mw - crop_w)
+    max_dy = max(0.0, mh - crop_h)
+    x0 = max(0.0, min(max_dx, (max_dx * 0.5) + pan_x * (max_dx * 0.45)))
+    y0 = max(0.0, min(max_dy, (max_dy * 0.5) + pan_y * (max_dy * 0.45)))
+    return master_hero.transform(
+        (w, h),
+        Image.Transform.EXTENT,
+        (x0, y0, x0 + crop_w, y0 + crop_h),
+        resample=Image.Resampling.BICUBIC,
+    )
+
+
+def _draw_minimal_header(
+    canvas: Image.Image,
+    category: str,
+    handle: str,
+    accent: tuple[int, int, int],
+    pulse: float,
+    font_pill: ImageFont.ImageFont,
+) -> None:
+    """Minimal floating top bar — NO top slide-segment bar."""
+    d = ImageDraw.Draw(canvas, "RGBA")
+    margin = 58
+    y = 92
+    ph = 54
+
+    cat_txt = category.upper()
+    tb = d.textbbox((0, 0), cat_txt, font=font_pill)
+    pw = tb[2] - tb[0] + 74
+    d.rounded_rectangle(
+        [(margin, y), (margin + pw, y + ph)],
+        radius=27,
+        fill=(8, 12, 22, 195),
+        outline=(255, 255, 255, 48),
+        width=2,
+    )
+    dot_r = 7.0 + 1.8 * pulse
+    cx, cy = margin + 28, y + ph // 2
+    d.ellipse([(cx - dot_r - 3, cy - dot_r - 3), (cx + dot_r + 3, cy + dot_r + 3)], fill=(*accent, int(90 * pulse)))
+    d.ellipse([(cx - 7, cy - 7), (cx + 7, cy + 7)], fill=(*accent, 255))
+    d.text((margin + 50, y + 12), cat_txt, font=font_pill, fill=(255, 255, 255, 248))
+
+    hb = d.textbbox((0, 0), handle, font=font_pill)
+    hw = hb[2] - hb[0] + 40
+    d.rounded_rectangle(
+        [(canvas.width - margin - hw, y), (canvas.width - margin, y + ph)],
+        radius=27,
+        fill=(8, 12, 22, 185),
+        outline=(255, 255, 255, 42),
+        width=2,
+    )
+    d.text((canvas.width - margin - hw + 20, y + 12), handle, font=font_pill, fill=(230, 238, 255, 245))
+
+
+def _draw_waveform_pill(
+    canvas: Image.Image,
+    energy: float,
+    t: float,
+    accent: tuple[int, int, int],
+    brand_label: str,
+    font_small: ImageFont.ImageFont,
+) -> None:
+    """Compact live audio equalizer synced directly to voiceover RMS amplitude."""
+    d = ImageDraw.Draw(canvas, "RGBA")
+    x0 = 58
+    y0 = 1795
+    pill_w = 340
+    pill_h = 56
+    d.rounded_rectangle(
+        [(x0, y0), (x0 + pill_w, y0 + pill_h)],
+        radius=28,
+        fill=(8, 12, 22, 190),
+        outline=(255, 255, 255, 40),
+        width=2,
+    )
+    bars = 10
+    bx = x0 + 24
+    mid_y = y0 + pill_h // 2
+    for i in range(bars):
+        wave_mod = 0.55 + 0.45 * abs(math.sin(t * 11.5 + i * 0.72))
+        amp = 4.0 + 18.0 * energy * wave_mod
+        d.rounded_rectangle(
+            [(bx + i * 9, mid_y - amp), (bx + i * 9 + 5, mid_y + amp)],
+            radius=3,
+            fill=(*accent, 235),
+        )
+    d.text((x0 + 128, y0 + 14), brand_label, font=font_small, fill=(224, 235, 255, 235))
+
+
+def _draw_kinetic_caption(
+    canvas: Image.Image,
+    seg: TimedSegment,
+    t: float,
+    accent: tuple[int, int, int],
+    font_cap: ImageFont.ImageFont,
+    y_center: int = 1495,
+) -> None:
+    """Animated 3–4 word bold kinetic captions with glowing active spoken word."""
+    words = seg.words
+    if not words:
+        return
+    chunk_size = 4
+    active_idx = 0
+    for idx, (_, ws, we) in enumerate(words):
+        if t >= ws:
+            active_idx = idx
+    c_start = (active_idx // chunk_size) * chunk_size
+    chunk = words[c_start : c_start + chunk_size]
+    if not chunk:
+        return
+
+    # Subtle pop-in scale offset at start of each chunk
+    chunk_age = max(0.0, t - chunk[0][1])
+    y_pop = int((1.0 - _ease_out_cubic(chunk_age / 0.14)) * 22)
+
+    d = ImageDraw.Draw(canvas, "RGBA")
+    space_w = 18
+    widths = [d.textbbox((0, 0), w, font=font_cap)[2] - d.textbbox((0, 0), w, font=font_cap)[0] for w, _, _ in chunk]
+    total_w = sum(widths) + space_w * (len(chunk) - 1)
+
+    # Split into 2 lines automatically if chunk is wider than safe area
+    max_w = canvas.width - 140
+    lines: list[list[tuple[int, str, int]]] = []
+    if total_w <= max_w or len(chunk) <= 2:
+        lines.append([(c_start + i, chunk[i][0], widths[i]) for i in range(len(chunk))])
+    else:
+        mid = len(chunk) // 2
+        lines.append([(c_start + i, chunk[i][0], widths[i]) for i in range(mid)])
+        lines.append([(c_start + i, chunk[i][0], widths[i]) for i in range(mid, len(chunk))])
+
+    line_h = 74
+    block_h = len(lines) * line_h
+    start_y = y_center - block_h // 2 + y_pop
+
+    for li, line in enumerate(lines):
+        lw = sum(item[2] for item in line) + space_w * (len(line) - 1)
+        x = (canvas.width - lw) // 2
+        ly = start_y + li * line_h
+        for global_i, word_txt, ww in line:
+            is_active = global_i == active_idx
+            # Pill backdrop behind active spoken word for instant viral Reel readability
+            if is_active:
+                d.rounded_rectangle(
+                    [(x - 12, ly - 4), (x + ww + 12, ly + 62)],
+                    radius=16,
+                    fill=(*accent, 235),
+                )
+                d.text((x, ly), word_txt, font=font_cap, fill=(6, 10, 20, 255))
+            else:
+                # Crisp dark drop shadow behind inactive words
+                d.text((x + 3, ly + 4), word_txt, font=font_cap, fill=(0, 0, 0, 190))
+                d.text((x, ly), word_txt, font=font_cap, fill=(255, 255, 255, 248))
+            x += ww + space_w
+
+
+def _build_outro_overlay(
+    w: int,
+    h: int,
+    article: Article,
+    script: ReelScript,
+    config: dict[str, Any],
+) -> Image.Image:
+    """Pre-render crisp branded outro overlay including the exact news date in IST."""
+    accent = _hex_to_rgb(config["brand"]["accent_color"])
+    monogram = config["brand"].get("monogram", "VGT")
+    display_name = config["brand"]["display_name"]
+    handle = config["brand"]["handle"]
+    cx = w // 2
+
+    layer = Image.new("RGBA", (w, h), (6, 9, 18, 215))
+    d = ImageDraw.Draw(layer, "RGBA")
+
+    def _center(y: int, text: str, font: ImageFont.ImageFont, fill: tuple[int, ...]) -> None:
+        tb = d.textbbox((0, 0), text, font=font)
+        d.text((cx - (tb[2] - tb[0]) // 2, y), text, font=font, fill=fill)
+
+    # Central circular monogram emblem
+    d.ellipse([(cx - 128, 540), (cx + 128, 796)], fill=(12, 18, 34, 240), outline=(*accent, 230), width=4)
+    _center(626, monogram, _load_font(76, weight="extrabold"), (255, 255, 255, 255))
+
+    _center(860, display_name, _load_font(74, weight="extrabold"), (255, 255, 255, 255))
+    _center(956, handle, _load_font(42, weight="bold"), (*accent, 255))
+    _center(1046, "Breaking tech news & new launches", _load_font(36, weight="medium"), (208, 218, 236, 245))
+    _center(1098, "delivered every single hour.", _load_font(36, weight="medium"), (208, 218, 236, 245))
+
+    # CTA pill
+    cta = "FOLLOW FOR HOURLY DROPS"
+    cta_font = _load_font(30, weight="extrabold")
+    cb = d.textbbox((0, 0), cta, font=cta_font)
+    cw = cb[2] - cb[0] + 96
+    d.rounded_rectangle([(cx - cw // 2, 1205), (cx + cw // 2, 1291)], radius=43, fill=(*accent, 255))
+    d.text((cx - (cb[2] - cb[0]) // 2, 1230), cta, font=cta_font, fill=(6, 10, 20, 255))
+
+    # Prominent news date + source badge on the last slide (as explicitly requested)
+    date_label = f"NEWS DATE  •  {script.published_date_ist}"
+    date_font = _load_font(28, weight="bold")
+    db = d.textbbox((0, 0), date_label, font=date_font)
+    dw = db[2] - db[0] + 68
+    d.rounded_rectangle(
+        [(cx - dw // 2, 1465), (cx + dw // 2, 1532)],
+        radius=33,
+        fill=(14, 22, 40, 230),
+        outline=(*accent, 140),
+        width=2,
+    )
+    d.text((cx - (db[2] - db[0]) // 2, 1482), date_label, font=date_font, fill=(240, 246, 255, 255))
+    _center(1568, f"SOURCE: {article.source.upper()}", _load_font(25, weight="bold"), (154, 170, 200, 230))
+    return layer
 
 
 def render_reel(
@@ -605,86 +657,88 @@ def render_reel(
     config: dict[str, Any],
     out_dir: Path,
 ) -> Path:
-    """Build redesigned slides, synthesize real neural voiceover, and render MP4 with motion."""
+    """Render a smooth 30fps dynamic video Reel piped directly into ffmpeg."""
     out_dir.mkdir(parents=True, exist_ok=True)
     ffmpeg_exe = _find_ffmpeg()
-    hero_img = _fetch_article_image(article.image_url)
-
-    p1 = out_dir / "slide_1.png"
-    p2 = out_dir / "slide_2.png"
-    p3 = out_dir / "slide_3.png"
-    _render_slide_1(article, script, config, hero_img, p1)
-    _render_slide_2(article, script, config, hero_img, p2)
-    _render_slide_3(article, config, hero_img, p3)
-
-    audio_path, audio_dur = _generate_voiceover(script.voiceover, config, out_dir, ffmpeg_exe)
-
     w = int(config["video"]["width"])
     h = int(config["video"]["height"])
     fps = int(config["video"].get("fps", 30))
-    min_slide = float(config["video"].get("min_slide_seconds", 3.8))
-    outro_sec = float(config["video"].get("outro_seconds", 2.9))
-    max_dur = float(config["video"].get("max_duration_seconds", 55))
-    accent_hex = config["brand"]["accent_color"].lstrip("#")
+    accent = _hex_to_rgb(config["brand"]["accent_color"])
+    handle = config["brand"]["handle"]
+    margin = 58
 
-    fade = 0.40
-    total_dur = min(max_dur, max(13.0, audio_dur + 1.4))
-    d1 = max(min_slide, round(total_dur * 0.36, 2))
-    d3 = max(outro_sec, 3.0)
-    d2 = max(min_slide, round(total_dur - d1 - d3 + 2 * fade, 2))
-    total_video_dur = round(d1 + d2 + d3 - 2 * fade, 2)
+    master_wav, timed_segments, total_dur, smooth_rms = _build_timed_audio(
+        script, config, ffmpeg_exe, out_dir, fps
+    )
+    num_frames = int(math.ceil(total_dur * fps))
+
+    hero_img = _fetch_article_image(article.image_url)
+    master_hero = _build_master_hero_canvas(hero_img, w, h, config)
+    blurred_hero = master_hero.resize((w, h), Image.Resampling.BILINEAR).filter(
+        ImageFilter.GaussianBlur(radius=34)
+    ).convert("RGBA")
+
+    scrim = _vertical_gradient_rgba(
+        w,
+        h,
+        [
+            (0.0, (5, 8, 16, 175)),
+            (0.18, (5, 8, 16, 45)),
+            (0.45, (5, 8, 16, 65)),
+            (0.62, (5, 8, 16, 190)),
+            (0.80, (5, 8, 16, 235)),
+            (1.0, (5, 8, 16, 250)),
+        ],
+    )
+    outro_overlay = _build_outro_overlay(w, h, article, script, config)
+
+    font_pill = _load_font(24, weight="bold")
+    font_small = _load_font(24, weight="bold")
+    font_meta = _load_font(28, weight="bold")
+    font_head = _load_font(62 if len(script.headline) > 58 else 68, weight="extrabold")
+    font_label = _load_font(26, weight="extrabold")
+    font_cap = _load_font(54, weight="extrabold")
+
+    # Pre-wrap headline lines once
+    tmp_draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    head_lines = _wrap_text(tmp_draw, script.headline, font_head, w - margin * 2)[:4]
+    meta_text = f"{article.source.upper()}  •  {_age_badge(article.age_hours).upper()}"
+
+    # Timing boundaries
+    hook_end = timed_segments[0].end + 0.15 if timed_segments else 3.5
+    outro_seg_start = timed_segments[-1].start if len(timed_segments) >= 2 else max(4.0, total_dur - 3.2)
+    outro_fade_start = max(hook_end + 1.0, outro_seg_start - 0.35)
 
     out_mp4 = out_dir / "reel.mp4"
-    frames_s1 = max(30, int(round(d1 * fps)))
-    offsets = [round(d1 - fade, 2), round(d1 + d2 - 2 * fade, 2)]
-
-    # Gentle cinematic push-in on Slide 1 + smooth fades + continuous bottom progress bar + loudnorm voice
-    filter_complex = (
-        f"[0:v]zoompan=z='min(zoom+0.00055,1.08)':d={frames_s1}:"
-        f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps},format=yuv420p,setsar=1[v0];"
-        f"[1:v]fps={fps},format=yuv420p,setsar=1[v1];"
-        f"[2:v]fps={fps},format=yuv420p,setsar=1[v2];"
-        f"[v0][v1]xfade=transition=slideleft:duration={fade}:offset={offsets[0]:.2f}[v01];"
-        f"[v01][v2]xfade=transition=fade:duration={fade}:offset={offsets[1]:.2f}[vx];"
-        f"color=c=0x{accent_hex}@0.95:s={w}x12:r={fps}:d={total_video_dur:.2f}[bar];"
-        f"[vx]drawbox=x=0:y={h-12}:w={w}:h=12:color=white@0.20:t=fill[vbg];"
-        f"[vbg][bar]overlay=x='-w+(w*t/{total_video_dur:.2f})':y={h-12}:shortest=1[vout];"
-        f"[3:a]aresample=44100,loudnorm=I=-16:TP=-1.5:LRA=11,apad=whole_dur={total_video_dur:.2f}[aout]"
-    )
-
     cmd = [
         ffmpeg_exe,
         "-y",
+        "-f",
+        "rawvideo",
+        "-vcodec",
+        "rawvideo",
+        "-s",
+        f"{w}x{h}",
+        "-pix_fmt",
+        "rgb24",
+        "-r",
+        str(fps),
         "-i",
-        str(p1),
-        "-loop",
-        "1",
-        "-t",
-        f"{d2:.2f}",
+        "pipe:0",
         "-i",
-        str(p2),
-        "-loop",
-        "1",
-        "-t",
-        f"{d3:.2f}",
-        "-i",
-        str(p3),
-        "-i",
-        str(audio_path),
+        str(master_wav),
         "-filter_complex",
-        filter_complex,
+        "[1:a]aresample=44100,loudnorm=I=-16:TP=-1.5:LRA=11[aout]",
         "-map",
-        "[vout]",
+        "0:v",
         "-map",
         "[aout]",
-        "-t",
-        f"{math.ceil(total_video_dur * 10) / 10:.2f}",
         "-c:v",
         "libx264",
         "-preset",
-        "medium",
+        "fast",
         "-crf",
-        "22",
+        "21",
         "-pix_fmt",
         "yuv420p",
         "-c:a",
@@ -695,13 +749,139 @@ def render_reel(
         "2",
         "-movflags",
         "+faststart",
+        "-shortest",
         str(out_mp4),
     ]
 
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0 or not out_mp4.exists():
-        raise RuntimeError(f"ffmpeg failed:\n{proc.stderr[-2000:]}")
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert proc.stdin is not None
+
+    snap_hook = int(min(num_frames - 1, max(10, fps * 1.4)))
+    snap_body = int(min(num_frames - 1, max(snap_hook + 10, int((hook_end + outro_fade_start) * 0.5 * fps))))
+    snap_outro = max(0, num_frames - int(fps * 0.9))
+
+    try:
+        for fi in range(num_frames):
+            t = fi / float(fps)
+            progress = min(1.0, t / max(0.1, total_dur))
+            energy = float(smooth_rms[min(fi, len(smooth_rms) - 1)])
+            pulse = 0.5 + 0.5 * math.sin(t * 4.5)
+
+            # Butter-smooth continuous sub-pixel zoom + gentle figure-8 camera drift
+            zoom = 1.02 + 0.14 * _ease_in_out(progress)
+            pan_x = 0.42 * math.sin(progress * math.pi * 1.35)
+            pan_y = -0.25 * math.cos(progress * math.pi * 1.1)
+
+            bg_rgb = _sample_subpixel_camera(master_hero, w, h, zoom, pan_x, pan_y)
+            frame = bg_rgb.convert("RGBA")
+            frame.alpha_composite(scrim)
+
+            # Active segment lookup
+            active_seg = timed_segments[0]
+            for seg in timed_segments:
+                if t >= seg.start - 0.12:
+                    active_seg = seg
+
+            # Blend into smooth blurred outro card on final segment
+            outro_alpha = _ease_in_out((t - outro_fade_start) / 0.55) if t >= outro_fade_start else 0.0
+
+            if outro_alpha < 0.99:
+                d = ImageDraw.Draw(frame, "RGBA")
+
+                # Hook animated headline lower-third (slides up smoothly, fades out gently after hook)
+                if t < hook_end + 0.45:
+                    enter = _ease_out_cubic(t / 0.48)
+                    exit_a = 1.0 - _ease_in_out((t - hook_end) / 0.42) if t > hook_end else 1.0
+                    h_alpha = int(255 * exit_a)
+                    y_base = 860 + int((1.0 - enter) * 68)
+
+                    # Growing cyan rule
+                    bar_w = int(96 * enter)
+                    d.rounded_rectangle([(margin, y_base), (margin + bar_w, y_base + 7)], radius=4, fill=(*accent, h_alpha))
+                    d.text((margin + 114, y_base - 14), meta_text, font=font_meta, fill=(*accent, h_alpha))
+
+                    hy = y_base + 48
+                    step = int(font_head.size * 1.14)
+                    for line in head_lines:
+                        d.text((margin + 3, hy + 4), line, font=font_head, fill=(0, 0, 0, int(170 * exit_a)))
+                        d.text((margin, hy), line, font=font_head, fill=(255, 255, 255, h_alpha))
+                        hy += step
+                else:
+                    # Story body: subtle floating context tag chip + dimmed hero for crisp captions
+                    dim = Image.new("RGBA", (w, h), (6, 9, 18, 95))
+                    frame.alpha_composite(dim)
+                    d = ImageDraw.Draw(frame, "RGBA")
+                    seg_age = max(0.0, t - active_seg.start)
+                    tag_in = _ease_out_cubic(seg_age / 0.30)
+                    tag_txt = active_seg.label
+                    tb = d.textbbox((0, 0), tag_txt, font=font_label)
+                    tw = tb[2] - tb[0] + 64
+                    tx = (w - tw) // 2
+                    ty = 1315 + int((1.0 - tag_in) * 20)
+                    ta = int(235 * tag_in * (1.0 - outro_alpha))
+                    d.rounded_rectangle(
+                        [(tx, ty), (tx + tw, ty + 48)],
+                        radius=24,
+                        fill=(10, 16, 30, ta),
+                        outline=(*accent, int(180 * tag_in * (1.0 - outro_alpha))),
+                        width=2,
+                    )
+                    d.text((tx + 32, ty + 10), tag_txt, font=font_label, fill=(*accent, ta))
+
+                # Kinetic word-highlighted captions synced precisely to spoken words
+                if outro_alpha < 0.25:
+                    _draw_kinetic_caption(frame, active_seg, t, accent, font_cap, y_center=1520)
+
+                # Live RMS voiceover waveform pill
+                if outro_alpha < 0.65:
+                    _draw_waveform_pill(frame, energy, t, accent, "VGT LIVE VOICE", font_small)
+
+            # Smooth outro transition with breathing concentric halo
+            if outro_alpha > 0.0:
+                outro_frame = Image.blend(frame, blurred_hero, min(1.0, outro_alpha))
+                outro_layer = outro_overlay.copy()
+                # Subtle breathing ring animation
+                od = ImageDraw.Draw(outro_layer, "RGBA")
+                ring_r = 166 + int(16 * math.sin(t * 2.8))
+                od.ellipse(
+                    [(w // 2 - ring_r, 668 - ring_r), (w // 2 + ring_r, 668 + ring_r)],
+                    outline=(*accent, int(90 + 40 * math.sin(t * 2.8))),
+                    width=3,
+                )
+                if outro_alpha < 1.0:
+                    arr_o = np.asarray(outro_layer, dtype=np.float32)
+                    arr_o[..., 3] *= outro_alpha
+                    outro_layer = Image.fromarray(arr_o.astype(np.uint8), "RGBA")
+                outro_frame.alpha_composite(outro_layer)
+                frame = outro_frame
+
+            # Minimal top header always cleanly visible (NO slide segments!)
+            _draw_minimal_header(frame, article.category, handle, accent, pulse, font_pill)
+
+            # Pixel-smooth continuous bottom progress bar
+            pd = ImageDraw.Draw(frame, "RGBA")
+            pd.rectangle([(0, h - 10), (w, h)], fill=(255, 255, 255, 45))
+            pd.rectangle([(0, h - 10), (int(w * progress), h)], fill=(*accent, 245))
+
+            rgb_out = frame.convert("RGB")
+            if fi == snap_hook:
+                rgb_out.save(out_dir / "frame_hook.png", "PNG")
+            elif fi == snap_body:
+                rgb_out.save(out_dir / "frame_body.png", "PNG")
+            elif fi == snap_outro:
+                rgb_out.save(out_dir / "frame_outro.png", "PNG")
+
+            proc.stdin.write(rgb_out.tobytes())
+
+        proc.stdin.close()
+        stderr = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+        ret = proc.wait()
+        if ret != 0 or not out_mp4.exists():
+            raise RuntimeError(f"ffmpeg encode failed (code {ret}):\n{stderr[-1500:]}")
+    except BrokenPipeError:
+        stderr = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+        raise RuntimeError(f"ffmpeg pipe closed early:\n{stderr[-1500:]}")
 
     size_mb = out_mp4.stat().st_size / (1024 * 1024)
-    print(f"[reel] Rendered {out_mp4} ({size_mb:.2f} MB, ~{total_video_dur:.1f}s) with voiceover.")
+    print(f"[reel] Rendered smooth 30fps Reel {out_mp4} ({size_mb:.2f} MB, {total_dur:.2f}s, {num_frames} frames).")
     return out_mp4

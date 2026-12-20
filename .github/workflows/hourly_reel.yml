@@ -18,6 +18,7 @@ on:
         options:
           - meta
           - zapier
+          - host_only
           - none
         default: meta
 
@@ -111,17 +112,18 @@ jobs:
           path: |
             out/reel.mp4
             out/caption.txt
+            out/video_url.txt
             out/article.json
+            out/script.json
             out/voiceover.wav
-            out/voiceover.mp3
-            out/slide_1.png
-            out/slide_2.png
-            out/slide_3.png
+            out/frame_hook.png
+            out/frame_body.png
+            out/frame_outro.png
           retention-days: 7
           if-no-files-found: ignore
 
       - name: Commit updated posted.json history
-        if: success() && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+        if: success() && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) && !(github.event_name == 'workflow_dispatch' && inputs.publisher == 'host_only')
         run: |
           if ! git diff --quiet data/posted.json; then
             git config user.name "vgt-automation-bot"
