@@ -1,4 +1,4 @@
-"""Generate Reel storyboard copy, voiceover script, and Instagram caption."""
+"""Generate Reel storyboard copy, natural TTS voiceover script, and caption."""
 
 from __future__ import annotations
 
@@ -12,11 +12,26 @@ import requests
 
 from fetch_news import Article
 
+NOISE_PATTERNS = (
+    "newsletter",
+    "subscribe",
+    "sign up",
+    "cookie",
+    "privacy policy",
+    "image credits",
+    "read more",
+    "click here",
+    "affiliate",
+    "copyright",
+    "comments",
+)
+
 
 @dataclass
 class ReelScript:
     hook: str
     headline: str
+    teaser: str
     bullets: list[str]
     voiceover: str
     caption: str
@@ -26,20 +41,41 @@ class ReelScript:
         return asdict(self)
 
 
-def _split_sentences(text: str) -> list[str]:
+def _split_clean_sentences(text: str) -> list[str]:
     cleaned = re.sub(r"\s+", " ", text).strip()
     if not cleaned:
         return []
     parts = re.split(r"(?<=[.!?])\s+", cleaned)
-    return [p.strip() for p in parts if len(p.strip()) >= 20]
+    result: list[str] = []
+    seen: set[str] = set()
+    for p in parts:
+        s = p.strip()
+        if len(s) < 28:
+            continue
+        low = s.lower()
+        if any(np in low for np in NOISE_PATTERNS):
+            continue
+        key = re.sub(r"\W+", "", low)[:45]
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(s)
+    return result
 
 
 def _truncate(text: str, limit: int) -> str:
-    text = text.strip()
+    text = re.sub(r"\s+", " ", text).strip()
     if len(text) <= limit:
         return text
-    cut = text[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:-")
+    cut = text[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:-–—")
     return f"{cut}…"
+
+
+def _sanitize_for_tts(text: str) -> str:
+    text = text.replace("@vgt_automation", "VGT Automation")
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"[^\w\s.,!?':;()\-–$%+/]", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _build_hashtags(article: Article, defaults: list[str]) -> list[str]:
@@ -48,6 +84,7 @@ def _build_hashtags(article: Article, defaults: list[str]) -> list[str]:
     topic_map = {
         "ai": "#ArtificialIntelligence",
         "openai": "#OpenAI",
+        "anthropic": "#Anthropic",
         "apple": "#Apple",
         "iphone": "#iPhone",
         "google": "#Google",
@@ -73,6 +110,7 @@ def _try_gemini_script(article: Article, config: dict[str, Any]) -> ReelScript |
     if not api_key:
         return None
 
+    display_name = config["brand"]["display_name"]
     handle = config["brand"]["handle"]
     endpoint = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
@@ -80,17 +118,18 @@ def _try_gemini_script(article: Article, config: dict[str, Any]) -> ReelScript |
     )
     prompt = (
         "You are writing a punchy 20-second vertical Instagram Reel about breaking tech news.\n"
-        f"Account handle: {handle}\n"
+        f"Channel: {display_name} ({handle})\n"
         f"Source: {article.source}\n"
         f"Category: {article.category}\n"
         f"Headline: {article.title}\n"
-        f"Summary: {article.summary[:900]}\n\n"
+        f"Details: {article.summary[:1200]}\n\n"
         "Return ONLY valid JSON with keys:\n"
-        '- "hook": 4-7 words, energetic opening line\n'
-        '- "headline": short crisp title under 95 chars\n'
-        '- "bullets": array of exactly 3 short facts (max 14 words each, no emojis)\n'
-        '- "voiceover": natural 35-50 word spoken script summarizing the news and ending with a quick follow CTA\n'
-        '- "caption": engaging Instagram caption (under 500 chars, include source credit)\n'
+        '- "hook": 3-5 words, energetic opening tag (no emojis)\n'
+        '- "headline": crisp punchy headline under 82 chars\n'
+        '- "teaser": 1 short teaser sentence under 105 chars\n'
+        '- "bullets": array of exactly 3 real factual takeaways from the article (max 15 words each, no emojis, NO follow CTAs)\n'
+        f'- "voiceover": natural 42-60 word spoken broadcast script covering the story and ending with "Follow {display_name} for hourly tech updates."\n'
+        '- "caption": engaging Instagram caption (under 480 chars, include source credit)\n'
         '- "hashtags": array of 6-10 relevant hashtags starting with #\n'
     )
     try:
@@ -109,16 +148,17 @@ def _try_gemini_script(article: Article, config: dict[str, Any]) -> ReelScript |
         raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
         parsed = json.loads(raw_text)
         bullets = [str(b).strip() for b in parsed.get("bullets", [])][:3]
-        if len(bullets) < 2:
+        if len(bullets) < 3:
             return None
         hashtags = [str(h).strip() for h in parsed.get("hashtags", []) if str(h).startswith("#")]
         if not hashtags:
             hashtags = _build_hashtags(article, config["instagram"]["default_hashtags"])
         return ReelScript(
-            hook=str(parsed.get("hook", "Just in from tech")).strip(),
-            headline=_truncate(str(parsed.get("headline", article.title)), 100),
+            hook=str(parsed.get("hook", article.category)).strip(),
+            headline=_truncate(str(parsed.get("headline", article.title)), 90),
+            teaser=_truncate(str(parsed.get("teaser", "")), 115),
             bullets=bullets,
-            voiceover=str(parsed.get("voiceover", "")).strip(),
+            voiceover=_sanitize_for_tts(str(parsed.get("voiceover", ""))),
             caption=f"{str(parsed.get('caption', '')).strip()}\n\n{' '.join(hashtags)}".strip(),
             hashtags=hashtags,
         )
@@ -128,57 +168,67 @@ def _try_gemini_script(article: Article, config: dict[str, Any]) -> ReelScript |
 
 
 def build_reel_script(article: Article, config: dict[str, Any]) -> ReelScript:
-    """Create a ReelScript using Gemini if configured, else deterministic RSS extraction."""
+    """Create a ReelScript using Gemini if configured, else rich RSS extraction."""
     ai_script = _try_gemini_script(article, config)
     if ai_script and ai_script.voiceover:
         print("[script] Built script via Gemini API.")
         return ai_script
 
+    display_name = config["brand"]["display_name"]
     handle = config["brand"]["handle"]
-    sentences = _split_sentences(article.summary)
-    bullets: list[str] = []
-    for s in sentences:
-        bullets.append(_truncate(s, 110))
-        if len(bullets) == 3:
+    sentences = _split_clean_sentences(article.summary)
+
+    # Filter out sentences that just repeat the headline verbatim
+    headline_norm = re.sub(r"\W+", "", article.title.lower())
+    fact_sentences = [
+        s for s in sentences if re.sub(r"\W+", "", s.lower())[:40] != headline_norm[:40]
+    ]
+    if not fact_sentences:
+        fact_sentences = sentences
+
+    teaser = _truncate(fact_sentences[0], 112) if fact_sentences else _truncate(
+        f"Reported by {article.source} — here are the key details.", 112
+    )
+
+    bullets = [_truncate(s, 118) for s in fact_sentences[:3]]
+    fallback_facts = [
+        _truncate(f"First reported by {article.source} in today's {article.category.lower()} cycle.", 115),
+        _truncate(f"Full story and official announcement details are linked in the caption.", 115),
+        _truncate(f"Part of our hourly radar covering major launches and tech shifts.", 115),
+    ]
+    for fb in fallback_facts:
+        if len(bullets) >= 3:
             break
+        bullets.append(fb)
 
-    while len(bullets) < 3:
-        if len(bullets) == 0:
-            bullets.append(_truncate(article.title, 105))
-        elif len(bullets) == 1:
-            bullets.append(f"Reported via {article.source} in the latest tech cycle.")
-        else:
-            bullets.append(f"Follow {handle} for hourly tech news and product launches.")
-
-    age_label = "Breaking now" if article.age_hours < 2 else "Fresh tech update"
-    hook = f"{age_label}: {article.category.title()}"
-    headline = _truncate(article.title, 100)
+    age_label = "JUST IN" if article.age_hours < 2 else "NEW UPDATE"
+    hook = f"{age_label}  •  {article.category}"
+    headline = _truncate(article.title, 88)
 
     vo_parts = [
-        f"{age_label} in tech.",
+        f"Here is the latest in tech.",
         f"{article.title}.",
     ]
-    if sentences:
-        vo_parts.append(_truncate(sentences[0], 180))
-    if len(sentences) > 1:
-        vo_parts.append(_truncate(sentences[1], 140))
-    vo_parts.append(f"Follow {handle} for the latest tech drops every hour.")
-    voiceover = " ".join(vo_parts)
+    for s in fact_sentences[:2]:
+        vo_parts.append(_truncate(s, 180))
+    vo_parts.append(f"Follow {display_name} for fresh tech drops every hour.")
+    voiceover = _sanitize_for_tts(" ".join(vo_parts))
 
     hashtags = _build_hashtags(article, config["instagram"]["default_hashtags"])
     caption = (
-        f"🚀 {article.title}\n\n"
-        f"{_truncate(article.summary, 380)}\n\n"
+        f"⚡ {article.title}\n\n"
+        f"{_truncate(article.summary, 420)}\n\n"
         f"Source: {article.source}\n"
-        f"Link: {article.url}\n\n"
+        f"{article.url}\n\n"
         f"Follow {handle} for hourly tech news & new launches.\n\n"
         f"{' '.join(hashtags)}"
     )
 
-    print("[script] Built script via built-in RSS writer.")
+    print(f"[script] Built script via built-in writer ({len(voiceover.split())} words VO).")
     return ReelScript(
         hook=hook,
         headline=headline,
+        teaser=teaser,
         bullets=bullets,
         voiceover=voiceover,
         caption=caption,

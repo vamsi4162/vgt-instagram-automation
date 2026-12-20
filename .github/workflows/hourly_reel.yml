@@ -43,10 +43,37 @@ jobs:
           python-version: "3.11"
           cache: "pip"
 
-      - name: Install ffmpeg and clean fonts
+      - name: Install ffmpeg, espeak-ng, and fonts
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation
+          sudo apt-get install -y -qq ffmpeg espeak-ng fonts-dejavu-core fonts-liberation fonts-roboto
+
+      - name: Cache Kokoro TTS models and modern fonts
+        id: cache-assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            models
+            fonts
+          key: vgt-assets-kokoro-v1-int8-jakarta-v1
+
+      - name: Download Kokoro neural TTS model and fonts
+        if: steps.cache-assets.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p models fonts
+          curl -fsSL -o models/kokoro-v1.0.int8.onnx \
+            https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx
+          curl -fsSL -o models/voices-v1.0.bin \
+            https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
+          curl -fsSL -o fonts/PlusJakartaSans-Regular.ttf \
+            https://github.com/tokotype/PlusJakartaSans/raw/master/fonts/ttf/PlusJakartaSans-Regular.ttf || true
+          curl -fsSL -o fonts/PlusJakartaSans-Medium.ttf \
+            https://github.com/tokotype/PlusJakartaSans/raw/master/fonts/ttf/PlusJakartaSans-Medium.ttf || true
+          curl -fsSL -o fonts/PlusJakartaSans-Bold.ttf \
+            https://github.com/tokotype/PlusJakartaSans/raw/master/fonts/ttf/PlusJakartaSans-Bold.ttf || true
+          curl -fsSL -o fonts/PlusJakartaSans-ExtraBold.ttf \
+            https://github.com/tokotype/PlusJakartaSans/raw/master/fonts/ttf/PlusJakartaSans-ExtraBold.ttf || true
+          ls -lh models fonts
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt
@@ -70,6 +97,12 @@ jobs:
             python src/main.py --publisher meta
           fi
 
+      - name: Verify audio track and loudness in reel.mp4
+        if: success()
+        run: |
+          ffprobe -v error -show_entries stream=codec_type,codec_name,sample_rate,channels,duration -of default=noprint_wrappers=1 out/reel.mp4
+          ffmpeg -i out/reel.mp4 -af volumedetect -f null - 2>&1 | grep -E "mean_volume|max_volume" || true
+
       - name: Upload preview Reel artifact
         if: always()
         uses: actions/upload-artifact@v4
@@ -79,6 +112,8 @@ jobs:
             out/reel.mp4
             out/caption.txt
             out/article.json
+            out/voiceover.wav
+            out/voiceover.mp3
             out/slide_1.png
             out/slide_2.png
             out/slide_3.png

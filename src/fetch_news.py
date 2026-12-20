@@ -1,4 +1,4 @@
-"""Fetch and select the freshest unposted tech news article or product launch."""
+"""Fetch and select the freshest, highest-signal tech news or product launch."""
 
 from __future__ import annotations
 
@@ -16,7 +16,10 @@ import feedparser
 import requests
 from bs4 import BeautifulSoup
 
-USER_AGENT = "VGTAutomationBot/1.0 (+https://instagram.com/vgt_automation)"
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+)
 REQUEST_TIMEOUT = 15
 
 LAUNCH_KEYWORDS = (
@@ -32,23 +35,75 @@ LAUNCH_KEYWORDS = (
     "unveiled",
     "introduces",
     "introduced",
+    "debuts",
     "ships",
     "rollout",
     "rolls out",
     "model",
+    "open source",
+    "open-source",
     "ai",
+    "llm",
     "chip",
+    "gpu",
     "iphone",
     "android",
     "apple",
     "google",
     "microsoft",
     "openai",
+    "anthropic",
     "meta",
     "nvidia",
     "tesla",
     "samsung",
-    "update",
+    "amazon",
+    "funding",
+    "acquires",
+    "billion",
+    "million",
+    "breakthrough",
+)
+
+LOW_SIGNAL_PATTERNS = (
+    "you can easily",
+    "how to ",
+    "step-by-step",
+    "best deals",
+    "save $",
+    "percent off",
+    "% off",
+    "discount",
+    "coupon",
+    "black friday",
+    "cyber monday",
+    "gift guide",
+    "buying guide",
+    "deal:",
+    "deals:",
+    "on sale",
+    "review:",
+    "hands-on:",
+    "weekend reads",
+    "crossword",
+    "wordle",
+    "sponsored",
+)
+
+BOILERPLATE_SENTENCES = (
+    "newsletter",
+    "subscribe",
+    "sign up",
+    "cookie",
+    "privacy policy",
+    "image credits",
+    "all rights reserved",
+    "affiliate",
+    "commission",
+    "follow us",
+    "read more",
+    "click here",
+    "copyright",
 )
 
 
@@ -118,27 +173,37 @@ def _clean_text(raw: str) -> str:
     if not raw:
         return ""
     text = BeautifulSoup(html.unescape(raw), "html.parser").get_text(" ")
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _detect_category(title: str, fallback: str) -> str:
+    t = title.lower()
+    if any(k in t for k in ("openai", "anthropic", "gemini", "chatgpt", "claude", "llm", " ai ", "ai-")):
+        return "AI & MODELS"
+    if any(k in t for k in ("launch", "launched", "launches", "unveil", "introduces", "announces", "debuts", "release")):
+        return "NEW LAUNCH"
+    if any(k in t for k in ("hack", "breach", "vulnerab", "security", "ransomware", "zero-day", "malware")):
+        return "CYBERSECURITY"
+    if any(k in t for k in ("iphone", "ipad", "macbook", "apple", "samsung", "pixel", "android", "chip", "gpu", "nvidia")):
+        return "HARDWARE & OS"
+    if any(k in t for k in ("funding", "raises", "raised", "acquires", "acquisition", "billion", "ipo", "startup")):
+        return "TECH BUSINESS"
+    return fallback
 
 
 def _extract_entry_image(entry: Any) -> str | None:
-    # media:content or media:thumbnail
     for key in ("media_content", "media_thumbnail"):
-        items = entry.get(key) or []
-        for item in items:
+        for item in entry.get(key) or []:
             url = item.get("url")
             if url and url.startswith(("http://", "https://")):
                 return url
 
-    # enclosures
     for enc in entry.get("enclosures") or []:
         mime = enc.get("type", "")
         href = enc.get("href") or enc.get("url")
         if href and href.startswith(("http://", "https://")) and "image" in mime:
             return href
 
-    # inline <img> inside summary/content
     html_blobs = []
     if entry.get("content"):
         html_blobs.extend(c.get("value", "") for c in entry.content)
@@ -161,10 +226,33 @@ def _parse_published_dt(entry: Any) -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _enrich_from_page(url: str, existing_image: str | None, existing_summary: str) -> tuple[str | None, str]:
-    """Best-effort fetch of og:image and meta description from the article page."""
-    if existing_image and len(existing_summary) >= 160:
-        return existing_image, existing_summary
+def _extract_body_paragraphs(soup: BeautifulSoup) -> str:
+    """Pull up to 4 clean substantive paragraphs from the article body."""
+    container = soup.find("article") or soup.find("main") or soup.body
+    if not container:
+        return ""
+    chunks: list[str] = []
+    total_len = 0
+    for p in container.find_all("p"):
+        text = _clean_text(str(p))
+        if len(text) < 55:
+            continue
+        low = text.lower()
+        if any(bp in low for bp in BOILERPLATE_SENTENCES):
+            continue
+        chunks.append(text)
+        total_len += len(text)
+        if len(chunks) >= 4 or total_len >= 900:
+            break
+    return " ".join(chunks)
+
+
+def _enrich_from_page(
+    url: str,
+    existing_image: str | None,
+    existing_summary: str,
+) -> tuple[str | None, str]:
+    """Fetch og:image and substantive article paragraphs so Reel bullets are rich."""
     try:
         resp = requests.get(
             url,
@@ -188,21 +276,24 @@ def _enrich_from_page(url: str, existing_image: str | None, existing_summary: st
                     image_url = tag["content"]
                     break
 
-        summary = existing_summary
-        if len(summary) < 160:
-            for attr, value in (
-                ("property", "og:description"),
-                ("name", "description"),
-                ("name", "twitter:description"),
-            ):
-                tag = soup.find("meta", attrs={attr: value})
-                if tag and tag.get("content"):
-                    candidate = _clean_text(tag["content"])
-                    if len(candidate) > len(summary):
-                        summary = candidate
-                        break
+        body_text = _extract_body_paragraphs(soup)
+        meta_desc = ""
+        for attr, value in (
+            ("property", "og:description"),
+            ("name", "description"),
+        ):
+            tag = soup.find("meta", attrs={attr: value})
+            if tag and tag.get("content"):
+                meta_desc = _clean_text(tag["content"])
+                break
 
-        return image_url, summary
+        best_summary = existing_summary
+        if len(body_text) > len(best_summary):
+            best_summary = body_text
+        elif len(meta_desc) > len(best_summary):
+            best_summary = meta_desc
+
+        return image_url, best_summary
     except requests.RequestException:
         return existing_image, existing_summary
 
@@ -213,29 +304,33 @@ def _normalize_url(url: str) -> str:
 
 
 def _score_article(article: Article, priority: int) -> float:
-    title_l = article.title.lower()
+    title_l = f" {article.title.lower()} "
     summary_l = article.summary.lower()
     score = 0.0
 
-    # Freshness dominates (0..60 points)
-    score += max(0.0, 60.0 - article.age_hours * 4.5)
+    # Freshness (0..50 points)
+    score += max(0.0, 50.0 - article.age_hours * 4.0)
 
     # Feed priority bonus
     score += max(0, 4 - priority) * 6.0
 
-    # Product launch / major tech keyword bonus
+    # Strong boost for real product launches / breaking tech
     keyword_hits = sum(1 for kw in LAUNCH_KEYWORDS if kw in title_l)
-    score += min(24.0, keyword_hits * 6.0)
-    if any(kw in summary_l for kw in ("launch", "announced", "released", "ai model")):
-        score += 5.0
-
-    # Visual bonus for articles with an image
-    if article.image_url:
-        score += 8.0
-
-    # Summary quality bonus
-    if len(article.summary) >= 120:
+    score += min(32.0, keyword_hits * 8.0)
+    if any(kw in summary_l for kw in ("launch", "announced", "released", "unveiled", "ai model")):
         score += 6.0
+
+    # Strong penalty for tutorials, deals, guides, reviews
+    if any(pat in title_l for pat in LOW_SIGNAL_PATTERNS):
+        score -= 40.0
+
+    # Visual bonus
+    if article.image_url:
+        score += 10.0
+
+    # Summary substance bonus
+    if len(article.summary) >= 160:
+        score += 8.0
 
     return round(score, 2)
 
@@ -257,7 +352,7 @@ def fetch_latest_article(
     for feed_cfg in news_cfg.get("feeds", []):
         feed_url = feed_cfg["url"]
         source_name = feed_cfg["name"]
-        category = feed_cfg.get("category", "TECH NEWS")
+        fallback_cat = feed_cfg.get("category", "TECH NEWS")
         priority = int(feed_cfg.get("priority", 2))
 
         try:
@@ -274,7 +369,7 @@ def fetch_latest_article(
             print(f"[fetch] {source_name}: failed ({exc}), skipping")
             continue
 
-        for entry in parsed.entries[:12]:
+        for entry in parsed.entries[:14]:
             raw_url = (entry.get("link") or "").strip()
             title = _clean_text(entry.get("title") or "")
             if not raw_url or not title:
@@ -287,11 +382,11 @@ def fetch_latest_article(
             pub_dt = _parse_published_dt(entry)
             age_hours = max(0.0, (now - pub_dt).total_seconds() / 3600.0)
             summary = _clean_text(entry.get("summary") or entry.get("description") or "")
-            # Filter out bare Hacker News metadata summaries like "Comments"
             if summary.lower() in {"comments", "comment"}:
                 summary = ""
 
             image_url = _extract_entry_image(entry)
+            category = _detect_category(title, fallback_cat)
             article = Article(
                 title=title,
                 url=raw_url,
@@ -319,13 +414,10 @@ def fetch_latest_article(
         )
 
     if not chosen.summary:
-        chosen.summary = (
-            f"Breaking update from {chosen.source}: {chosen.title}. "
-            "Follow for the latest tech news and launches every hour."
-        )
+        chosen.summary = f"Major update reported by {chosen.source}: {chosen.title}."
 
     print(
-        f"[fetch] Selected ({chosen.age_hours:.1f}h old, score={chosen.score}): "
+        f"[fetch] Selected ({chosen.age_hours:.1f}h old, score={chosen.score}, cat={chosen.category}): "
         f"{chosen.title} [{chosen.source}]"
     )
     return chosen

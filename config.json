@@ -2,19 +2,23 @@
   "brand": {
     "handle": "@vgt_automation",
     "display_name": "VGT Automation",
-    "tagline": "Follow @vgt_automation for hourly tech drops",
-    "accent_color": "#00D4FF",
-    "secondary_accent": "#7B61FF",
-    "background_top": "#0A0E1A",
-    "background_bottom": "#111A30"
+    "monogram": "VGT",
+    "tagline": "Fresh tech news & launches every hour",
+    "accent_color": "#22D3EE",
+    "secondary_accent": "#6366F1",
+    "background_top": "#070A12",
+    "background_bottom": "#0E1424"
   },
   "video": {
     "width": 1080,
     "height": 1920,
     "fps": 30,
-    "voice": "en-US-AndrewNeural",
-    "min_slide_seconds": 3.5,
-    "outro_seconds": 2.8,
+    "tts_engine": "kokoro",
+    "kokoro_voice": "am_michael",
+    "kokoro_speed": 1.06,
+    "edge_voice": "en-US-AndrewNeural",
+    "min_slide_seconds": 3.8,
+    "outro_seconds": 2.9,
     "max_duration_seconds": 55
   },
   "news": {
@@ -47,7 +51,7 @@
       },
       {
         "name": "Engadget",
-        "category": "GADGET LAUNCH",
+        "category": "TECH UPDATE",
         "url": "https://www.engadget.com/rss.xml",
         "priority": 2
       },
