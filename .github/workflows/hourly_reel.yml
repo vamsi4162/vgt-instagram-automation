@@ -120,6 +120,8 @@ jobs:
             out/frame_hook.png
             out/frame_body.png
             out/frame_outro.png
+            out/carousel_*.png
+            out/carousel_urls.json
           retention-days: 7
           if-no-files-found: ignore
 

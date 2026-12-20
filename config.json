@@ -133,6 +133,8 @@
     "ig_user_id": "17841454178880383",
     "fb_page_id": "1456439434226405",
     "graph_api_version": "v21.0",
+    "post_carousel": true,
+    "carousel_dir": "assets/carousel",
     "default_hashtags": [
       "#Reels",
       "#InstagramReels",

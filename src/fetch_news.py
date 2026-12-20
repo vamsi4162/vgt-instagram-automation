@@ -281,6 +281,7 @@ def save_posted_article(
     history_path: Path,
     article: Article,
     media_id: str | None = None,
+    carousel_media_id: str | None = None,
     max_entries: int = 500,
 ) -> None:
     history_path.parent.mkdir(parents=True, exist_ok=True)
@@ -295,16 +296,17 @@ def save_posted_article(
         except (json.JSONDecodeError, OSError):
             records = []
 
-    records.append(
-        {
-            "url": article.url,
-            "title": article.title,
-            "source": article.source,
-            "category": article.category,
-            "posted_at": datetime.now(timezone.utc).isoformat(),
-            "media_id": media_id,
-        }
-    )
+    record: dict[str, Any] = {
+        "url": article.url,
+        "title": article.title,
+        "source": article.source,
+        "category": article.category,
+        "posted_at": datetime.now(timezone.utc).isoformat(),
+        "media_id": media_id,
+    }
+    if carousel_media_id:
+        record["carousel_media_id"] = carousel_media_id
+    records.append(record)
     records = records[-max_entries:]
     history_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
 

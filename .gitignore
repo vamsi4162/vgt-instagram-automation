@@ -8,6 +8,7 @@ fonts/
 *.mp3
 *.wav
 *.png
+!assets/carousel/*.png
 .venv/
 venv/
 .DS_Store

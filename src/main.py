@@ -15,9 +15,11 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from fetch_news import fetch_latest_article, save_posted_article  # noqa: E402
+from make_carousel import render_carousel  # noqa: E402
 from make_reel import render_reel  # noqa: E402
 from publish import (  # noqa: E402
-    host_video_publicly,
+    host_assets_publicly,
+    publish_carousel_via_meta_graph,
     publish_via_meta_graph,
     publish_via_zapier_webhook,
 )
@@ -78,25 +80,54 @@ def main() -> int:
     mp4_path = render_reel(article, script, config, out_dir)
     print(f"[main] Reel ready: {mp4_path}")
 
+    post_carousel = bool(config.get("instagram", {}).get("post_carousel", False))
+    carousel_paths: list[Path] = []
+    if post_carousel:
+        carousel_paths = render_carousel(article, script, config, out_dir)
+        print(f"[main] Carousel ready: {len(carousel_paths)} slides")
+
     if args.dry_run or args.publisher == "none":
         print("[main] Dry run complete — skipping upload and publish.")
         return 0
 
-    video_url = host_video_publicly(mp4_path)
+    assets_to_host = [mp4_path, *carousel_paths]
+    hosted_urls = host_assets_publicly(assets_to_host)
+    video_url = hosted_urls[0]
+    carousel_urls = hosted_urls[1:]
+
     (out_dir / "video_url.txt").write_text(video_url, encoding="utf-8")
     print(f"[main] Public Reel URL: {video_url}")
+    if carousel_urls:
+        (out_dir / "carousel_urls.json").write_text(
+            json.dumps(carousel_urls, indent=2), encoding="utf-8"
+        )
+        print(f"[main] Public Carousel URLs: {len(carousel_urls)} uploaded")
 
     if args.publisher == "host_only":
         print("[main] Host-only complete — ready for external publish.")
         return 0
 
+    carousel_media_id: str | None = None
     if args.publisher == "meta":
         media_id = publish_via_meta_graph(video_url, script.caption, config)
+        if carousel_urls:
+            try:
+                carousel_media_id = publish_carousel_via_meta_graph(
+                    carousel_urls, script.caption, config
+                )
+            except Exception as exc:
+                print(f"[main] Warning: Carousel publish failed (Reel succeeded): {exc}")
     else:
         media_id = publish_via_zapier_webhook(video_url, script.caption, article)
 
     max_entries = int(config.get("news", {}).get("max_history_entries", 500))
-    save_posted_article(history_path, article, media_id=media_id, max_entries=max_entries)
+    save_posted_article(
+        history_path,
+        article,
+        media_id=media_id,
+        carousel_media_id=carousel_media_id,
+        max_entries=max_entries,
+    )
     print(f"[main] Saved posted record to {history_path}")
     return 0
 
