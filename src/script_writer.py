@@ -205,7 +205,7 @@ def _try_gemini_script(
     handle = config["brand"]["handle"]
     brand_tag = config["instagram"].get("brand_hashtag", "")
     model = os.getenv("GEMINI_MODEL", "").strip() or config.get("ai", {}).get(
-        "gemini_model", "gemini-2.5-flash"
+        "gemini_model", "gemini-3.5-flash-lite"
     )
 
     endpoint = (

@@ -38,7 +38,7 @@ Update these sections inside [`config.json`](config.json):
 - `news.feeds`: add or remove any RSS feeds (each feed supports `name`, `category`, `region`, `url`, `priority`).
 - `instagram`: set your `ig_user_id` (or pass via the `IG_USER_ID` secret) and `brand_hashtag`.
 - `video`: change `kokoro_voice` (e.g., `am_michael`, `af_heart`, `af_bella`, `am_adam`), `kokoro_speed`, or `fps`.
-- `ai.gemini_model`: defaults to `gemini-2.5-flash` (overridable via `GEMINI_MODEL` secret).
+- `ai.gemini_model`: defaults to `gemini-3.5-flash-lite` (overridable via `GEMINI_MODEL` secret).
 
 > **Keep your repo public** for **unlimited free GitHub Actions minutes** and free public GitHub Release MP4 URLs. All API keys and tokens stay **encrypted in Repository Secrets** (never visible to the public). If you prefer a private repo, configure Cloudinary secrets for MP4 hosting.
 
@@ -58,7 +58,7 @@ Go to **Settings → Secrets and variables → Actions → New repository secret
 | `META_ACCESS_TOKEN` | **Yes** | Non-expiring Page Access Token (or System User token) |
 | `IG_USER_ID` | Recommended | Your Instagram Business Account numeric ID (overrides `config.json`) |
 | `GEMINI_API_KEY` | Recommended (free) | Free key from [Google AI Studio](https://aistudio.google.com/apikey) for AI scripts & hashtags |
-| `GEMINI_MODEL` | Optional | Override default Gemini model (e.g., `gemini-2.5-flash`) |
+| `GEMINI_MODEL` | Optional | Override default Gemini model (e.g., `gemini-3.5-flash-lite`) |
 | `CLOUDINARY_CLOUD_NAME` | Optional | Needed only if your repo is **private** |
 | `CLOUDINARY_UPLOAD_PRESET` | Optional | Unsigned Cloudinary video upload preset (for private repos) |
 | `ZAPIER_WEBHOOK_URL` | Optional | Only when using `--publisher zapier` |
