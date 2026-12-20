@@ -134,7 +134,7 @@ def _upload_to_cloudinary(file_path: Path) -> str:
     with file_path.open("rb") as f:
         resp = requests.post(
             url,
-            data={"upload_preset": preset, "folder": "vgt_automation_reels"},
+            data={"upload_preset": preset, "folder": "vgtechnews_reels"},
             files={"file": (file_path.name, f, _content_type_for(file_path))},
             timeout=120,
         )

@@ -160,6 +160,17 @@ def _draw_circular_logo(
         canvas.paste(badge, (cx - r, cy - r), mask)
 
 
+def _draw_top_left_handle(
+    draw: ImageDraw.ImageDraw,
+    handle: str,
+    bg_rgb: tuple[int, int, int] = (11, 16, 32),
+) -> None:
+    """Mask the baked-in Canva handle on the top-left header and draw the configured handle."""
+    draw.rectangle((56, 34, 420, 88), fill=(*bg_rgb, 255))
+    font = _load_font(26, "extrabold")
+    draw.text((73, 46), handle, font=font, fill=(248, 250, 252, 255))
+
+
 def _draw_top_right_tag(
     draw: ImageDraw.ImageDraw,
     text: str,
@@ -186,7 +197,8 @@ def _render_cover_slide(
     canvas = _load_template_frame(carousel_dir, "page_1.png", (7, 10, 18))
     draw = ImageDraw.Draw(canvas, "RGBA")
 
-    # Top-right tag: clean category only (no slide numbers)
+    # Top-left handle & top-right tag (clean category only, no slide numbers)
+    _draw_top_left_handle(draw, handle, (11, 16, 32))
     _draw_top_right_tag(draw, article.category.upper(), accent_rgb, (11, 16, 32))
 
     # Mask placeholder eyebrow "GLOBAL TECH & AI BRIEF" cleanly (no redundant category/source line)
@@ -258,6 +270,7 @@ def _render_breakdown_slide(
     body_text: str,
     article: Article,
     script: ReelScript,
+    handle: str,
     accent_rgb: tuple[int, int, int],
     secondary_rgb: tuple[int, int, int],
 ) -> Image.Image:
@@ -265,7 +278,8 @@ def _render_breakdown_slide(
     bg_rgb = (11, 16, 32)
     draw = ImageDraw.Draw(canvas, "RGBA")
 
-    # Top-right tag: clean category only (no slide numbers)
+    # Top-left handle & top-right tag (clean category only, no slide numbers)
+    _draw_top_left_handle(draw, handle, bg_rgb)
     _draw_top_right_tag(draw, article.category.upper(), accent_rgb, bg_rgb)
 
     # Mask placeholder eyebrow & headline
@@ -352,14 +366,15 @@ def _render_outro_slide(
     canvas = _load_template_frame(carousel_dir, "page_3.png", (11, 16, 32))
     bg_rgb = (11, 16, 32)
     brand = config.get("brand", {})
-    handle = brand.get("handle", "@vgt_automation")
+    handle = brand.get("handle", "@vgtechnews")
     monogram = brand.get("monogram", "VGT")
     logo_rel = brand.get("logo_path", "assets/logo.jpg")
     logo_path = ROOT_DIR / logo_rel
 
     draw = ImageDraw.Draw(canvas, "RGBA")
 
-    # Top-right tag: clean category only (no slide numbers)
+    # Top-left handle & top-right tag (clean category only, no slide numbers)
+    _draw_top_left_handle(draw, handle, bg_rgb)
     _draw_top_right_tag(draw, article.category.upper(), accent_rgb, bg_rgb)
 
     # Mask purple placeholder VGT square cleanly
@@ -438,7 +453,7 @@ def render_carousel(
     """Render Cover + Breakdown slides + Outro as 1080x1350 PNG files."""
     out_dir.mkdir(parents=True, exist_ok=True)
     brand = config.get("brand", {})
-    handle = brand.get("handle", "@vgt_automation")
+    handle = brand.get("handle", "@vgtechnews")
     accent_rgb = _hex_to_rgb(brand.get("accent_color", "#22D3EE"))
     secondary_rgb = _hex_to_rgb(brand.get("secondary_accent", "#6366F1"))
 
@@ -493,6 +508,7 @@ def render_carousel(
             body_text=text,
             article=article,
             script=script,
+            handle=handle,
             accent_rgb=accent_rgb,
             secondary_rgb=secondary_rgb,
         )

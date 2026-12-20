@@ -1,7 +1,7 @@
 {
   "brand": {
-    "handle": "@vgt_automation",
-    "display_name": "VGT Automation",
+    "handle": "@vgtechnews",
+    "display_name": "VG Tech News",
     "monogram": "VGT",
     "tagline": "delivered every 2 hours.",
     "logo_path": "assets/logo.jpg",
@@ -151,6 +151,6 @@
       "#GlobalTech",
       "#TechLaunches"
     ],
-    "brand_hashtag": "#VGTAutomation"
+    "brand_hashtag": "#VGTechNews"
   }
 }

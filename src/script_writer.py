@@ -94,7 +94,7 @@ def _truncate(text: str, limit: int) -> str:
     return f"{cut}…"
 
 
-def _sanitize_for_tts(text: str, handle: str = "@vgt_automation", display_name: str = "VGT Automation") -> str:
+def _sanitize_for_tts(text: str, handle: str = "@vgtechnews", display_name: str = "VG Tech News") -> str:
     if handle:
         text = text.replace(handle, display_name)
     text = re.sub(r"https?://\S+", "", text)

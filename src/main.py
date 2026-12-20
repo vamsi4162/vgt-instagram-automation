@@ -1,4 +1,4 @@
-"""Entry point for VGT Automation hourly Instagram Reel pipeline."""
+"""Entry point for VG Tech News automated Instagram Reel & Carousel pipeline."""
 
 from __future__ import annotations
 
