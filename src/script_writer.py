@@ -94,7 +94,18 @@ def _truncate(text: str, limit: int) -> str:
 def _sanitize_for_tts(text: str) -> str:
     text = text.replace("@vgt_automation", "VGT Automation")
     text = re.sub(r"https?://\S+", "", text)
-    text = re.sub(r"[^\w\s.,!?':;()\-–$%+/&]", " ", text)
+    # Normalize curly apostrophes/quotes/dashes so possessives & contractions read naturally
+    text = (
+        text.replace("\u2019", "'")
+        .replace("\u2018", "'")
+        .replace("\u02bc", "'")
+        .replace("\u201c", '"')
+        .replace("\u201d", '"')
+        .replace("\u2014", " - ")
+        .replace("\u2013", " - ")
+        .replace("&", " and ")
+    )
+    text = re.sub(r"[^\w\s.,!?':;()\-–$%+/]", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
