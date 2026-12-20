@@ -1,9 +1,9 @@
-name: Hourly Tech News Reel
+name: Automated Tech News Reel
 
 on:
   schedule:
-    # Runs at the top of every hour (UTC). Adjust minutes if you prefer an offset.
-    - cron: "0 * * * *"
+    # Runs every 2 hours (UTC). Change to "0 * * * *" for hourly or "0 */4 * * *" for every 4 hours.
+    - cron: "0 */2 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -26,7 +26,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: hourly-reel
+  group: auto-reel
   cancel-in-progress: false
 
 jobs:
@@ -56,7 +56,7 @@ jobs:
           path: |
             models
             fonts
-          key: vgt-assets-kokoro-v1-int8-jakarta-v1
+          key: reel-assets-kokoro-v1-int8-jakarta-v1
 
       - name: Download Kokoro neural TTS model and fonts
         if: steps.cache-assets.outputs.cache-hit != 'true'
@@ -81,9 +81,10 @@ jobs:
 
       - name: Run Reel pipeline
         env:
-          IG_USER_ID: ${{ secrets.IG_USER_ID || '17841454178880383' }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
           META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
           CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
           CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
           ZAPIER_WEBHOOK_URL: ${{ secrets.ZAPIER_WEBHOOK_URL }}
@@ -126,7 +127,7 @@ jobs:
         if: success() && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) && !(github.event_name == 'workflow_dispatch' && inputs.publisher == 'host_only')
         run: |
           if ! git diff --quiet data/posted.json; then
-            git config user.name "vgt-automation-bot"
+            git config user.name "reel-automation-bot"
             git config user.email "actions@github.com"
             git add data/posted.json
             git commit -m "chore: record posted Reel (#${{ github.run_number }})"

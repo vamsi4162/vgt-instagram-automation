@@ -1,4 +1,4 @@
-"""Fetch and select the freshest, highest-signal tech news or product launch."""
+"""Fetch and select the freshest, highest-signal global tech news (US, India, China, AI & layoffs)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,64 @@ USER_AGENT = (
 )
 REQUEST_TIMEOUT = 15
 
-LAUNCH_KEYWORDS = (
+AI_MODEL_BENCHMARK_KEYWORDS = (
+    "benchmark",
+    "benchmarks",
+    "mmlu",
+    "swe-bench",
+    "arena",
+    "gpqa",
+    "reasoning",
+    "open-weight",
+    "open source",
+    "open-source",
+    "parameters",
+    "llm",
+    "foundation model",
+    "model release",
+    "new model",
+    "openai",
+    "anthropic",
+    "claude",
+    "gemini",
+    "chatgpt",
+    "llama",
+    "mistral",
+    "deepseek",
+    "qwen",
+    "grok",
+    "xai",
+    "nvidia",
+    "blackwell",
+    "ai agent",
+    "agents",
+    "ai",
+)
+
+LAYOFF_WORKFORCE_KEYWORDS = (
+    "layoff",
+    "layoffs",
+    "laid off",
+    "job cut",
+    "job cuts",
+    "cuts jobs",
+    "restructuring",
+    "voluntary exit",
+    "voluntary separation",
+    "buyout",
+    "buyouts",
+    "severance",
+    "hiring freeze",
+    "workforce reduction",
+    "headcount",
+    "downsizing",
+    "replaced by ai",
+    "automation cuts",
+    "vsp",
+    "pink slip",
+)
+
+LAUNCH_BUSINESS_KEYWORDS = (
     "launch",
     "launches",
     "launched",
@@ -36,33 +93,75 @@ LAUNCH_KEYWORDS = (
     "introduces",
     "introduced",
     "debuts",
-    "ships",
     "rollout",
     "rolls out",
-    "model",
-    "open source",
-    "open-source",
-    "ai",
-    "llm",
+    "funding",
+    "raises",
+    "raised",
+    "series a",
+    "series b",
+    "series c",
+    "valuation",
+    "unicorn",
+    "acquires",
+    "acquisition",
+    "ipo",
+    "billion",
+    "silicon valley",
+    "y combinator",
+    "breakthrough",
     "chip",
     "gpu",
-    "iphone",
-    "android",
-    "apple",
-    "google",
-    "microsoft",
-    "openai",
-    "anthropic",
-    "meta",
-    "nvidia",
-    "tesla",
-    "samsung",
-    "amazon",
-    "funding",
-    "acquires",
-    "billion",
-    "million",
-    "breakthrough",
+)
+
+INDIA_KEYWORDS = (
+    "india",
+    "indian",
+    "bengaluru",
+    "bangalore",
+    "hyderabad",
+    "mumbai",
+    "delhi",
+    "infosys",
+    "tcs",
+    "wipro",
+    "hcl",
+    "flipkart",
+    "zomato",
+    "swiggy",
+    "paytm",
+    "phonepe",
+    "razorpay",
+    "sarvam",
+    "krutrim",
+    "jio",
+    "reliance",
+    "tata",
+    "meity",
+    "upi",
+)
+
+CHINA_KEYWORDS = (
+    "china",
+    "chinese",
+    "beijing",
+    "shanghai",
+    "shenzhen",
+    "hangzhou",
+    "deepseek",
+    "qwen",
+    "alibaba",
+    "tencent",
+    "bytedance",
+    "baidu",
+    "huawei",
+    "xiaomi",
+    "moonshot",
+    "kimi",
+    "zhipu",
+    "minimax",
+    "unitree",
+    "smic",
 )
 
 LOW_SIGNAL_PATTERNS = (
@@ -88,6 +187,10 @@ LOW_SIGNAL_PATTERNS = (
     "crossword",
     "wordle",
     "sponsored",
+    "podcast:",
+    "horoscope",
+    "best laptops",
+    "best phones",
 )
 
 BOILERPLATE_SENTENCES = (
@@ -113,6 +216,10 @@ BOILERPLATE_SENTENCES = (
     "already a subscriber",
     "log in to read",
     "create a free account",
+    "also read",
+    "download the app",
+    "join our whatsapp",
+    "telegram channel",
 )
 
 
@@ -126,6 +233,7 @@ class Article:
     published_iso: str
     age_hours: float
     image_url: str | None = None
+    region: str = "GLOBAL"
     score: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
@@ -170,6 +278,7 @@ def save_posted_article(
             "url": article.url,
             "title": article.title,
             "source": article.source,
+            "category": article.category,
             "posted_at": datetime.now(timezone.utc).isoformat(),
             "media_id": media_id,
         }
@@ -185,18 +294,24 @@ def _clean_text(raw: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _detect_category(title: str, fallback: str) -> str:
-    t = title.lower()
-    if any(k in t for k in ("openai", "anthropic", "gemini", "chatgpt", "claude", "llm", " ai ", "ai-")):
+def _detect_category(title: str, fallback: str, region: str) -> str:
+    t = f" {title.lower()} "
+    if any(k in t for k in LAYOFF_WORKFORCE_KEYWORDS):
+        return "AI LAYOFFS" if "ai" in t or "automation" in t else "TECH LAYOFFS"
+    if any(k in t for k in ("benchmark", "mmlu", "swe-bench", "arena", "gpqa", "eval")):
+        return "BENCHMARKS"
+    if any(k in t for k in ("india", "bengaluru", "indian startup", "infosys", "tcs", "wipro", "flipkart", "sarvam", "krutrim")):
+        return "INDIA TECH"
+    if any(k in t for k in ("deepseek", "qwen", "bytedance", "huawei", "xiaomi", "alibaba", "tencent", "china")):
+        return "CHINA TECH"
+    if any(k in t for k in ("openai", "anthropic", "gemini", "chatgpt", "claude", "llm", "foundation model", "open-weight")):
         return "AI & MODELS"
     if any(k in t for k in ("launch", "launched", "launches", "unveil", "introduces", "announces", "debuts", "release")):
         return "NEW LAUNCH"
-    if any(k in t for k in ("hack", "breach", "vulnerab", "security", "ransomware", "zero-day", "malware")):
+    if any(k in t for k in ("funding", "raises", "raised", "acquires", "acquisition", "billion", "ipo", "valuation")):
+        return "SILICON VALLEY" if region == "GLOBAL" else fallback
+    if any(k in t for k in ("hack", "breach", "vulnerab", "security", "ransomware", "zero-day")):
         return "CYBERSECURITY"
-    if any(k in t for k in ("iphone", "ipad", "macbook", "apple", "samsung", "pixel", "android", "chip", "gpu", "nvidia")):
-        return "HARDWARE & OS"
-    if any(k in t for k in ("funding", "raises", "raised", "acquires", "acquisition", "billion", "ipo", "startup")):
-        return "TECH BUSINESS"
     return fallback
 
 
@@ -236,7 +351,7 @@ def _parse_published_dt(entry: Any) -> datetime:
 
 
 def _extract_body_paragraphs(soup: BeautifulSoup) -> str:
-    """Pull up to 4 clean substantive paragraphs from the article body."""
+    """Pull up to 5 clean substantive paragraphs from the article body."""
     container = soup.find("article") or soup.find("main") or soup.body
     if not container:
         return ""
@@ -256,7 +371,7 @@ def _extract_body_paragraphs(soup: BeautifulSoup) -> str:
         seen.add(norm)
         chunks.append(text)
         total_len += len(text)
-        if len(chunks) >= 5 or total_len >= 1200:
+        if len(chunks) >= 5 or total_len >= 1300:
             break
     return " ".join(chunks)
 
@@ -266,7 +381,7 @@ def _enrich_from_page(
     existing_image: str | None,
     existing_summary: str,
 ) -> tuple[str | None, str]:
-    """Fetch og:image and substantive article paragraphs so Reel bullets are rich."""
+    """Fetch og:image and substantive article paragraphs so scripts are fact-rich."""
     try:
         resp = requests.get(
             url,
@@ -301,7 +416,6 @@ def _enrich_from_page(
                 meta_desc = _clean_text(tag["content"])
                 break
 
-        # Prefer clean body paragraphs, and skip RSS summaries polluted by site boilerplate
         clean_existing = existing_summary
         if any(bp in clean_existing.lower() for bp in BOILERPLATE_SENTENCES):
             clean_existing = ""
@@ -326,30 +440,44 @@ def _normalize_url(url: str) -> str:
 
 def _score_article(article: Article, priority: int) -> float:
     title_l = f" {article.title.lower()} "
-    summary_l = article.summary.lower()
+    summary_l = f" {article.summary.lower()} "
     score = 0.0
 
-    # Freshness (0..50 points)
-    score += max(0.0, 50.0 - article.age_hours * 4.0)
+    # Freshness (0..46 points)
+    score += max(0.0, 46.0 - article.age_hours * 3.2)
 
     # Feed priority bonus
-    score += max(0, 4 - priority) * 6.0
+    score += max(0, 4 - priority) * 5.0
 
-    # Strong boost for real product launches / breaking tech
-    keyword_hits = sum(1 for kw in LAUNCH_KEYWORDS if kw in title_l)
-    score += min(32.0, keyword_hits * 8.0)
-    if any(kw in summary_l for kw in ("launch", "announced", "released", "unveiled", "ai model")):
-        score += 6.0
+    # Strong boost: AI models & benchmarks
+    ai_hits = sum(1 for kw in AI_MODEL_BENCHMARK_KEYWORDS if kw in title_l)
+    score += min(32.0, ai_hits * 9.0)
+
+    # Strong boost: AI layoffs & voluntary exit plans
+    layoff_hits = sum(1 for kw in LAYOFF_WORKFORCE_KEYWORDS if kw in title_l)
+    if layoff_hits:
+        score += min(34.0, 20.0 + (layoff_hits - 1) * 7.0)
+
+    # Boost: Launches, funding, acquisitions, Silicon Valley
+    launch_hits = sum(1 for kw in LAUNCH_BUSINESS_KEYWORDS if kw in title_l)
+    score += min(24.0, launch_hits * 6.0)
+
+    # Regional relevance boost (India / China / global)
+    if article.region in ("INDIA", "CHINA"):
+        score += 8.0
+    if any(kw in title_l for kw in INDIA_KEYWORDS) or any(kw in title_l for kw in CHINA_KEYWORDS):
+        score += 8.0
+
+    # Summary context boosts
+    if any(kw in summary_l for kw in ("benchmark", "voluntary exit", "layoff", "released", "announced")):
+        score += 5.0
 
     # Strong penalty for tutorials, deals, guides, reviews
     if any(pat in title_l for pat in LOW_SIGNAL_PATTERNS):
-        score -= 40.0
+        score -= 45.0
 
-    # Visual bonus
     if article.image_url:
         score += 10.0
-
-    # Summary substance bonus
     if len(article.summary) >= 160:
         score += 8.0
 
@@ -367,13 +495,14 @@ def fetch_latest_article(
     posted_norm = {_normalize_url(u) for u in posted_raw if u}
 
     news_cfg = config.get("news", {})
-    max_age = float(news_cfg.get("max_article_age_hours", 12))
+    max_age = float(news_cfg.get("max_article_age_hours", 14))
     candidates: list[Article] = []
 
     for feed_cfg in news_cfg.get("feeds", []):
         feed_url = feed_cfg["url"]
         source_name = feed_cfg["name"]
         fallback_cat = feed_cfg.get("category", "TECH NEWS")
+        region = feed_cfg.get("region", "GLOBAL").upper()
         priority = int(feed_cfg.get("priority", 2))
 
         try:
@@ -390,7 +519,7 @@ def fetch_latest_article(
             print(f"[fetch] {source_name}: failed ({exc}), skipping")
             continue
 
-        for entry in parsed.entries[:14]:
+        for entry in parsed.entries[:12]:
             raw_url = (entry.get("link") or "").strip()
             title = _clean_text(entry.get("title") or "")
             if not raw_url or not title:
@@ -407,7 +536,7 @@ def fetch_latest_article(
                 summary = ""
 
             image_url = _extract_entry_image(entry)
-            category = _detect_category(title, fallback_cat)
+            category = _detect_category(title, fallback_cat, region)
             article = Article(
                 title=title,
                 url=raw_url,
@@ -417,6 +546,7 @@ def fetch_latest_article(
                 published_iso=pub_dt.isoformat(),
                 age_hours=round(age_hours, 2),
                 image_url=image_url,
+                region=region,
             )
             article.score = _score_article(article, priority)
             candidates.append(article)
@@ -438,7 +568,7 @@ def fetch_latest_article(
         chosen.summary = f"Major update reported by {chosen.source}: {chosen.title}."
 
     print(
-        f"[fetch] Selected ({chosen.age_hours:.1f}h old, score={chosen.score}, cat={chosen.category}): "
-        f"{chosen.title} [{chosen.source}]"
+        f"[fetch] Selected ({chosen.age_hours:.1f}h old, score={chosen.score}, "
+        f"cat={chosen.category}, region={chosen.region}): {chosen.title} [{chosen.source}]"
     )
     return chosen

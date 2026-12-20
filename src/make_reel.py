@@ -617,17 +617,30 @@ def _build_outro_overlay(
         tb = d.textbbox((0, 0), text, font=font)
         d.text((cx - (tb[2] - tb[0]) // 2, y), text, font=font, fill=fill)
 
-    # Central circular monogram emblem
-    d.ellipse([(cx - 128, 540), (cx + 128, 796)], fill=(12, 18, 34, 240), outline=(*accent, 230), width=4)
-    _center(626, monogram, _load_font(76, weight="extrabold"), (255, 255, 255, 255))
+    # Central circular emblem (embeds brand logo image if configured, else monogram text)
+    d.ellipse([(cx - 128, 540), (cx + 128, 796)], fill=(7, 10, 18, 255), outline=(*accent, 230), width=4)
+    logo_rel = config["brand"].get("logo_path", "")
+    logo_file = ROOT_DIR / logo_rel if logo_rel else None
+    if logo_file and logo_file.exists():
+        try:
+            logo_img = ImageOps.fit(Image.open(logo_file).convert("RGBA"), (248, 248), method=Image.Resampling.LANCZOS)
+            mask = Image.new("L", (248, 248), 0)
+            ImageDraw.Draw(mask).ellipse([(0, 0), (248, 248)], fill=255)
+            layer.paste(logo_img, (cx - 124, 544), mask)
+            d.ellipse([(cx - 128, 540), (cx + 128, 796)], outline=(*accent, 230), width=4)
+        except Exception:
+            _center(626, monogram, _load_font(76, weight="extrabold"), (255, 255, 255, 255))
+    else:
+        _center(626, monogram, _load_font(76, weight="extrabold"), (255, 255, 255, 255))
 
+    tagline = config["brand"].get("tagline", "delivered every 2 hours.")
     _center(860, display_name, _load_font(74, weight="extrabold"), (255, 255, 255, 255))
     _center(956, handle, _load_font(42, weight="bold"), (*accent, 255))
-    _center(1046, "Breaking tech news & new launches", _load_font(36, weight="medium"), (208, 218, 236, 245))
-    _center(1098, "delivered every single hour.", _load_font(36, weight="medium"), (208, 218, 236, 245))
+    _center(1046, "Global AI, tech launches & industry news", _load_font(35, weight="medium"), (208, 218, 236, 245))
+    _center(1098, tagline, _load_font(35, weight="medium"), (208, 218, 236, 245))
 
     # CTA pill
-    cta = "FOLLOW FOR HOURLY DROPS"
+    cta = "FOLLOW FOR TECH DROPS"
     cta_font = _load_font(30, weight="extrabold")
     cb = d.textbbox((0, 0), cta, font=cta_font)
     cw = cb[2] - cb[0] + 96

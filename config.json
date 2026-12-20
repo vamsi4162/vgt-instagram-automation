@@ -3,11 +3,15 @@
     "handle": "@vgt_automation",
     "display_name": "VGT Automation",
     "monogram": "VGT",
-    "tagline": "Fresh tech news & launches every hour",
+    "tagline": "delivered every 2 hours.",
+    "logo_path": "assets/logo.jpg",
     "accent_color": "#22D3EE",
     "secondary_accent": "#6366F1",
     "background_top": "#070A12",
     "background_bottom": "#0E1424"
+  },
+  "ai": {
+    "gemini_model": "gemini-2.5-flash"
   },
   "video": {
     "width": 1080,
@@ -22,43 +26,105 @@
     "max_duration_seconds": 55
   },
   "news": {
-    "max_article_age_hours": 12,
+    "max_article_age_hours": 14,
     "max_history_entries": 500,
     "feeds": [
       {
+        "name": "TechCrunch AI",
+        "category": "AI & MODELS",
+        "region": "GLOBAL",
+        "url": "https://techcrunch.com/category/artificial-intelligence/feed/",
+        "priority": 1
+      },
+      {
+        "name": "The Verge AI",
+        "category": "AI & MODELS",
+        "region": "GLOBAL",
+        "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+        "priority": 1
+      },
+      {
+        "name": "VentureBeat AI",
+        "category": "AI & MODELS",
+        "region": "GLOBAL",
+        "url": "https://venturebeat.com/category/ai/feed/",
+        "priority": 1
+      },
+      {
+        "name": "OpenAI News",
+        "category": "MODEL DROP",
+        "region": "GLOBAL",
+        "url": "https://openai.com/news/rss.xml",
+        "priority": 1
+      },
+      {
         "name": "TechCrunch",
-        "category": "TECH NEWS",
+        "category": "TECH LAUNCH",
+        "region": "GLOBAL",
         "url": "https://techcrunch.com/feed/",
         "priority": 1
       },
       {
-        "name": "The Verge",
-        "category": "TECH & GADGETS",
-        "url": "https://www.theverge.com/rss/index.xml",
+        "name": "Hugging Face",
+        "category": "BENCHMARKS",
+        "region": "GLOBAL",
+        "url": "https://huggingface.co/blog/feed.xml",
+        "priority": 2
+      },
+      {
+        "name": "Inc42",
+        "category": "INDIA TECH",
+        "region": "INDIA",
+        "url": "https://inc42.com/feed/",
         "priority": 1
+      },
+      {
+        "name": "YourStory",
+        "category": "INDIA TECH",
+        "region": "INDIA",
+        "url": "https://yourstory.com/feed",
+        "priority": 2
+      },
+      {
+        "name": "ET Tech",
+        "category": "INDIA TECH",
+        "region": "INDIA",
+        "url": "https://economictimes.indiatimes.com/tech/rssfeeds/13357270.cms",
+        "priority": 2
+      },
+      {
+        "name": "SCMP Tech",
+        "category": "CHINA TECH",
+        "region": "CHINA",
+        "url": "https://www.scmp.com/rss/36/feed",
+        "priority": 1
+      },
+      {
+        "name": "TechNode",
+        "category": "CHINA TECH",
+        "region": "CHINA",
+        "url": "https://technode.com/feed/",
+        "priority": 2
       },
       {
         "name": "Ars Technica",
         "category": "DEEP TECH",
+        "region": "GLOBAL",
         "url": "https://feeds.arstechnica.com/arstechnica/technology-lab",
-        "priority": 2
-      },
-      {
-        "name": "Product Hunt",
-        "category": "NEW LAUNCH",
-        "url": "https://www.producthunt.com/feed",
-        "priority": 2
-      },
-      {
-        "name": "Engadget",
-        "category": "TECH UPDATE",
-        "url": "https://www.engadget.com/rss.xml",
         "priority": 2
       },
       {
         "name": "Hacker News",
         "category": "TRENDING TECH",
-        "url": "https://hnrss.org/frontpage?count=15",
+        "region": "GLOBAL",
+        "url": "https://hnrss.org/frontpage?count=20",
+        "priority": 2
+      },
+      {
+        "name": "Product Hunt",
+        "category": "NEW LAUNCH",
+        "region": "GLOBAL",
+        "url": "https://www.producthunt.com/feed",
         "priority": 3
       }
     ]
@@ -69,12 +135,15 @@
     "graph_api_version": "v21.0",
     "default_hashtags": [
       "#TechNews",
-      "#TechLaunches",
       "#AI",
-      "#Innovation",
-      "#Gadgets",
+      "#ArtificialIntelligence",
+      "#TechReels",
       "#TechUpdates",
-      "#VGTAutomation"
-    ]
+      "#GlobalTech",
+      "#Innovation",
+      "#FutureOfTech",
+      "#TechLaunches"
+    ],
+    "brand_hashtag": "#VGTAutomation"
   }
 }

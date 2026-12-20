@@ -1,72 +1,86 @@
-# VGT Automation — Hourly Instagram Tech News Reels
+# Automated Global Tech & AI Instagram Reels
 
-Fully remote, **\$0/month** hourly Instagram Reels pipeline for **`@vgt_automation`** — runs on **GitHub Actions** so your laptop never has to stay on.
+A **\$0/month, fully remote** Instagram Reels automation powered by **GitHub Actions**, **Gemini AI**, **Kokoro neural TTS**, and the **Meta Graph API**—no server or always-on laptop required.
 
-## Verified Account IDs
-- **Instagram Business Handle:** `@vgt_automation`
-- **Instagram User ID (`IG_USER_ID`):** `17841454178880383`
-- **Linked Facebook Page:** `VGT Automation` (`1456439434226405`)
+Fork this repository, customize `config.json` with your brand & feeds, add two secrets, and launch your own automated tech/AI Reels channel in ~10 minutes.
 
-## What It Does Every Hour
-1. Fetches fresh tech news & product launches from TechCrunch, The Verge, Ars Technica, Product Hunt, Engadget, and Hacker News (`src/fetch_news.py`), skipping anything already in `data/posted.json`.
-2. Writes a punchy 3-slide storyboard, neural voiceover script, and hashtag caption (`src/script_writer.py`). Uses free RSS extraction by default, or **Gemini 2.5 Flash** automatically if you add `GEMINI_API_KEY`.
-3. Renders a **1080×1920 vertical H.264/AAC MP4 Reel** with hero image blur backdrop, branded `@vgt_automation` cards, crossfades, and **`edge-tts`** voiceover (`src/make_reel.py`).
-4. Hosts the MP4 at a public HTTPS URL automatically via **GitHub Releases** (auto-pruned after 7 days) — or **Cloudinary** if configured.
-5. Publishes directly to `@vgt_automation` via **Meta Graph API `v21.0`** (`src/publish.py`), then commits `data/posted.json` back so articles never repeat.
-
----
-
-## One-Time Remote Setup (~5 minutes)
-
-### Step 1: Push this folder to a **public** GitHub repo
-> A **public** repo gives you **unlimited free GitHub Actions minutes** and allows GitHub Releases to serve public HTTPS MP4 URLs directly to Instagram. *(If you use a private repo, set up free Cloudinary secrets instead so Instagram can download the MP4.)*
-
-```bash
-git init
-git add .
-git commit -m "Initial hourly Instagram Reel automation"
-git branch -M main
-git remote add origin https://github.com/vamsi4162/vgt-instagram-automation.git
-git push -u origin main
+```mermaid
+flowchart LR
+    A["RSS Feeds (Global, India, China, AI, Layoffs)"] --> B["Score & Deduplicate (data/posted.json)"]
+    B --> C["Gemini AI Script + Interactive CTA + Hashtags"]
+    C --> D["Kokoro Neural TTS + RMS Waveform + Ambient Bed"]
+    D --> E["30fps Smooth Sub-Pixel Video (Pillow + NumPy + FFmpeg)"]
+    E --> F["Public MP4 Host (GitHub Releases / Cloudinary)"]
+    F --> G["Instagram Graph API (REELS publish)"]
+    G --> H["Commit posted.json history"]
 ```
 
-### Step 2: Get a never-expiring / long-lived Meta Page Access Token
-1. Go to [developers.facebook.com/apps](https://developers.facebook.com/apps/) → **Create App** → choose **Other** → **Business**.
-2. Add the **Instagram Graph API** / **Facebook Login** product (standard dev setup—no App Review needed for your own Business account!).
-3. Open **Graph API Explorer**:
-   - Select your app.
-   - Add permissions: `pages_show_list`, `pages_read_engagement`, `instagram_basic`, `instagram_content_publish`, `business_management`.
-   - Click **Generate Access Token** (as **Vamsi Goddu**, selecting the **VGT Automation** Page and **@vgt_automation**).
-4. Exchange the short-lived token for a **60-day User Token** in the **Access Token Debugger** (*Extend Access Token*), then fetch your **never-expiring Page Token** via:
-   ```
-   GET https://graph.facebook.com/v21.0/me/accounts?access_token=<LONG_LIVED_USER_TOKEN>
-   ```
-   Copy the `access_token` inside the `VGT Automation` (`1456439434226405`) entry. *(Alternatively, create a **System User** in Meta Business Settings for an enterprise never-expiring token.)*
-
-### Step 3: Add GitHub Repository Secrets
-In your GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**:
-
-| Secret name | Required? | Value |
-| --- | --- | --- |
-| `META_ACCESS_TOKEN` | **Yes** | Your long-lived / never-expiring Page token for `VGT Automation` |
-| `IG_USER_ID` | Optional | `17841454178880383` (already defaulted in `config.json`) |
-| `GEMINI_API_KEY` | Optional | Free key from Google AI Studio for smarter AI-rewritten scripts |
-| `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_UPLOAD_PRESET` | Optional | Only if using a **private** GitHub repo |
-| `ZAPIER_WEBHOOK_URL` | Optional | Only if using `--publisher zapier` (requires paid Zapier plan for hourly) |
-
-### Step 4: Test once before leaving it running
-1. Go to **Actions → Hourly Tech News Reel → Run workflow**.
-2. First run with `dry_run: true` and download the `reel-1` artifact to preview `reel.mp4` and `caption.txt`.
-3. Once happy, run once with `dry_run: false` and `publisher: meta` to verify it publishes live on **`@vgt_automation`**.
-4. Leave it enabled—GitHub Actions runs automatically every hour on `0 * * * *`.
-
-*(Note: To pause anytime, go to **Actions → Hourly Tech News Reel → Disable workflow**.)*
+## Features
+- **Global tech coverage out of the box:** AI model releases, benchmarks, Silicon Valley startups, **India tech** (Inc42, YourStory, ET Tech), **China tech** (SCMP Tech, TechNode), and **AI layoffs / voluntary exit plans**.
+- **Duplicate-free:** Tracks every published URL in `data/posted.json` and commits updates automatically after each live post.
+- **Creative & interactive AI scripts:** Uses **Gemini (`GEMINI_API_KEY`)** to craft punchy hooks, data-rich bullets, an interactive comment question, and **12–18 high-reach tiered hashtags** (falls back cleanly to rule-based RSS extraction if no key is set).
+- **Real neural voiceover (never IP-blocked):** Uses **`kokoro-onnx` (`am_michael`, quantized INT8)** running locally offline inside GitHub Actions and cached between runs (`gTTS` and `edge-tts` backups included), plus curly-apostrophe normalization and `loudnorm` mastering.
+- **True 30fps smooth video (no static PPT or `zoompan` shake):**
+  - Sub-pixel floating-point camera zoom/drift (`EXTENT` bicubic transform)
+  - Sentence-synced **kinetic word-highlighted captions**
+  - Live **RMS audio waveform equalizer** synced to voiceover amplitude
+  - Soft ducked procedural ambient tech pad (`-27 dB`)
+  - Minimal floating header (no slide bars) + custom logo outro with **published news date**
+- **Auto-pruned public hosting:** Uploads rendered MP4s to **GitHub Releases** and removes releases older than 7 days (or uses **Cloudinary** for private repos).
 
 ---
 
-## Local Testing (optional)
+## Quick Start (Fork & Launch)
+
+### 1. Fork & customize `config.json`
+Update these sections inside [`config.json`](config.json):
+- `brand`: your `handle`, `display_name`, `monogram`, `tagline`, optional `logo_path`, and accent colors (`#22D3EE`, `#6366F1`, etc.).
+- `news.feeds`: add or remove any RSS feeds (each feed supports `name`, `category`, `region`, `url`, `priority`).
+- `instagram`: set your `ig_user_id` (or pass via the `IG_USER_ID` secret) and `brand_hashtag`.
+- `video`: change `kokoro_voice` (e.g., `am_michael`, `af_heart`, `af_bella`, `am_adam`), `kokoro_speed`, or `fps`.
+- `ai.gemini_model`: defaults to `gemini-2.5-flash` (overridable via `GEMINI_MODEL` secret).
+
+> **Keep your repo public** for **unlimited free GitHub Actions minutes** and free public GitHub Release MP4 URLs. All API keys and tokens stay **encrypted in Repository Secrets** (never visible to the public). If you prefer a private repo, configure Cloudinary secrets for MP4 hosting.
+
+### 2. Prerequisites for your Instagram Account
+- Your Instagram account must be a **Business account** (not Personal or Creator) linked to a **Facebook Page** where you are an admin.
+- Register once at [Meta for Developers](https://developers.facebook.com/), create a **Business** app, add the **Instagram API** use case (*Permissions and features* → `+ Add` `instagram_basic`, `instagram_content_publish`, and page permissions), and generate a **non-expiring Page Access Token**:
+  1. In [Graph API Explorer](https://developers.facebook.com/tools/explorer/), select your app and generate a User Token with `pages_show_list`, `pages_read_engagement`, `instagram_basic`, `instagram_content_publish`, and `business_management`.
+  2. Extend it to a 60-day User Token in [Access Token Debugger](https://developers.facebook.com/tools/debug/accesstoken/).
+  3. Run `GET me/accounts?fields=id,name,access_token` with the 60-day token and copy the `access_token` for your linked Facebook Page.
+  4. Find your Instagram Business User ID via `GET {PAGE_ID}?fields=instagram_business_account`.
+
+### 3. Add Repository Secrets
+Go to **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Required? | Description |
+| --- | --- | --- |
+| `META_ACCESS_TOKEN` | **Yes** | Non-expiring Page Access Token (or System User token) |
+| `IG_USER_ID` | Recommended | Your Instagram Business Account numeric ID (overrides `config.json`) |
+| `GEMINI_API_KEY` | Recommended (free) | Free key from [Google AI Studio](https://aistudio.google.com/apikey) for AI scripts & hashtags |
+| `GEMINI_MODEL` | Optional | Override default Gemini model (e.g., `gemini-2.5-flash`) |
+| `CLOUDINARY_CLOUD_NAME` | Optional | Needed only if your repo is **private** |
+| `CLOUDINARY_UPLOAD_PRESET` | Optional | Unsigned Cloudinary video upload preset (for private repos) |
+| `ZAPIER_WEBHOOK_URL` | Optional | Only when using `--publisher zapier` |
+
+### 4. Test & Go Live
+1. Go to **Actions → Automated Tech News Reel → Run workflow**.
+2. First run with `dry_run: true` and download the `reel-<N>` artifact to preview `reel.mp4`, `frame_hook.png`, `frame_body.png`, `frame_outro.png`, and `caption.txt`.
+3. Once happy, run once with `dry_run: false` and `publisher: meta` to confirm it publishes live to your Instagram account.
+4. Leave it running—the default schedule posts **every 2 hours** (`0 */2 * * *`). Adjust the `cron` expression in [`.github/workflows/hourly_reel.yml`](.github/workflows/hourly_reel.yml) anytime.
+
+---
+
+## Local Development (Optional)
 ```bash
+cp .env.example .env
+# Fill in your values inside .env
 pip install -r requirements.txt
 python src/main.py --dry-run
 ```
-Outputs `out/reel.mp4`, `out/caption.txt`, `out/slide_1.png`–`slide_3.png`.
+Outputs `out/reel.mp4`, `out/voiceover.wav`, `out/caption.txt`, `out/script.json`, and preview frame PNGs.
+
+## Notes
+- **Profile picture:** Meta's Instagram Graph API does not expose an endpoint for changing profile pictures—upload your logo once in the Instagram mobile app.
+- **Rate limits:** Instagram allows up to **100 API-published posts per 24 hours** per Business account; every 2 hours (12/day) stays well inside limits.
+- **Public repo security:** Never commit `.env` or paste tokens into code or Actions *Variables*—always use encrypted **Repository Secrets**.

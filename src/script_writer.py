@@ -1,4 +1,4 @@
-"""Generate timed video segments, kinetic caption copy, voiceover text, and Instagram caption."""
+"""Generate creative, interactive Reel scripts, TTS voiceovers, and high-reach hashtags."""
 
 from __future__ import annotations
 
@@ -34,6 +34,9 @@ NOISE_PATTERNS = (
     "follow this topic",
     "already a subscriber",
     "create a free account",
+    "also read",
+    "join our whatsapp",
+    "telegram channel",
 )
 
 
@@ -91,8 +94,9 @@ def _truncate(text: str, limit: int) -> str:
     return f"{cut}…"
 
 
-def _sanitize_for_tts(text: str) -> str:
-    text = text.replace("@vgt_automation", "VGT Automation")
+def _sanitize_for_tts(text: str, handle: str = "@vgt_automation", display_name: str = "VGT Automation") -> str:
+    if handle:
+        text = text.replace(handle, display_name)
     text = re.sub(r"https?://\S+", "", text)
     # Normalize curly apostrophes/quotes/dashes so possessives & contractions read naturally
     text = (
@@ -109,31 +113,83 @@ def _sanitize_for_tts(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _build_hashtags(article: Article, defaults: list[str]) -> list[str]:
-    tags = list(defaults)
-    title_l = article.title.lower()
+def _dedupe_hashtags(raw_tags: list[str], fallback: list[str], brand_tag: str) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for tag in [*raw_tags, *fallback, brand_tag]:
+        t = str(tag).strip()
+        if not t:
+            continue
+        if not t.startswith("#"):
+            t = f"#{t}"
+        t = re.sub(r"[^#\w]", "", t)
+        if len(t) < 3:
+            continue
+        low = t.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        cleaned.append(t)
+        if len(cleaned) >= 18:
+            break
+    return cleaned
+
+
+def _build_hashtags(article: Article, config: dict[str, Any]) -> list[str]:
+    defaults = config["instagram"]["default_hashtags"]
+    brand_tag = config["instagram"].get("brand_hashtag", "")
+    blob = f" {article.title.lower()} {article.summary[:500].lower()} "
+
     topic_map = {
-        "ai": "#ArtificialIntelligence",
-        "openai": "#OpenAI",
-        "anthropic": "#Anthropic",
-        "apple": "#Apple",
-        "iphone": "#iPhone",
-        "google": "#Google",
-        "android": "#Android",
-        "microsoft": "#Microsoft",
-        "nvidia": "#NVIDIA",
-        "meta": "#Meta",
-        "tesla": "#Tesla",
-        "robot": "#Robotics",
-        "startup": "#Startups",
-        "security": "#Cybersecurity",
-        "chip": "#Semiconductors",
-        "launch": "#ProductLaunch",
+        "benchmark": ["#AIBenchmarks", "#LLMs", "#AIModels"],
+        "mmlu": ["#AIBenchmarks", "#GenerativeAI"],
+        "swe-bench": ["#AIBenchmarks", "#AICoding"],
+        "open-weight": ["#OpenSourceAI", "#AIModels"],
+        "open source": ["#OpenSourceAI", "#DevCommunity"],
+        "openai": ["#OpenAI", "#ChatGPT", "#GenerativeAI"],
+        "anthropic": ["#Anthropic", "#ClaudeAI"],
+        "claude": ["#ClaudeAI", "#Anthropic"],
+        "gemini": ["#GoogleGemini", "#GoogleAI"],
+        "deepseek": ["#DeepSeek", "#ChinaTech", "#OpenSourceAI"],
+        "qwen": ["#Qwen", "#AlibabaAI", "#ChinaTech"],
+        "llama": ["#LlamaAI", "#MetaAI"],
+        "grok": ["#Grok", "#xAI"],
+        "nvidia": ["#NVIDIA", "#AIChips", "#Semiconductors"],
+        "apple": ["#Apple", "#AppleNews"],
+        "google": ["#Google", "#GoogleAI"],
+        "microsoft": ["#Microsoft", "#CopilotAI"],
+        "meta": ["#MetaAI", "#Meta"],
+        "tesla": ["#Tesla", "#Robotics"],
+        "layoff": ["#TechLayoffs", "#AILayoffs", "#JobCuts", "#FutureOfWork", "#TechCareers"],
+        "laid off": ["#TechLayoffs", "#AILayoffs", "#FutureOfWork"],
+        "voluntary exit": ["#TechLayoffs", "#WorkforceShift", "#FutureOfWork", "#TechCareers"],
+        "job cut": ["#TechLayoffs", "#JobCuts", "#FutureOfWork"],
+        "restructuring": ["#TechLayoffs", "#TechIndustry", "#FutureOfWork"],
+        "india": ["#IndiaTech", "#IndianStartups", "#StartupIndia", "#Bengaluru"],
+        "bengaluru": ["#IndiaTech", "#StartupIndia", "#Bengaluru"],
+        "infosys": ["#IndiaTech", "#ITIndustry", "#IndianTech"],
+        "tcs": ["#IndiaTech", "#ITIndustry"],
+        "china": ["#ChinaTech", "#GlobalAI", "#TechAsia"],
+        "bytedance": ["#ByteDance", "#ChinaTech"],
+        "huawei": ["#Huawei", "#ChinaTech"],
+        "xiaomi": ["#Xiaomi", "#ChinaTech"],
+        "funding": ["#TechStartups", "#VentureCapital", "#SiliconValley"],
+        "ipo": ["#TechIPO", "#SiliconValley", "#TechBusiness"],
+        "acquisition": ["#TechDeals", "#SiliconValley", "#BigTech"],
+        "launch": ["#ProductLaunch", "#NewTech"],
     }
-    for kw, tag in topic_map.items():
-        if kw in title_l and tag not in tags:
-            tags.append(tag)
-    return tags[:12]
+
+    dynamic: list[str] = []
+    for kw, tags in topic_map.items():
+        if kw in blob:
+            dynamic.extend(tags)
+
+    if article.region == "INDIA":
+        dynamic.extend(["#IndiaTech", "#StartupIndia", "#IndianStartups"])
+    elif article.region == "CHINA":
+        dynamic.extend(["#ChinaTech", "#AsiaTech"])
+
+    return _dedupe_hashtags([*dynamic, *defaults], defaults, brand_tag)
 
 
 def _try_gemini_script(
@@ -147,27 +203,42 @@ def _try_gemini_script(
 
     display_name = config["brand"]["display_name"]
     handle = config["brand"]["handle"]
+    brand_tag = config["instagram"].get("brand_hashtag", "")
+    model = os.getenv("GEMINI_MODEL", "").strip() or config.get("ai", {}).get(
+        "gemini_model", "gemini-2.5-flash"
+    )
+
     endpoint = (
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"gemini-2.5-flash:generateContent?key={api_key}"
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={api_key}"
     )
     prompt = (
-        "You are scripting a fast-paced, punchy 20–25 second vertical Instagram Reel for breaking tech news.\n"
+        "You are scripting a sharp, high-retention 22–28 second vertical Instagram Reel for a global tech & AI news channel "
+        "covering US, India, China, AI model launches, benchmarks, Silicon Valley, and AI-driven layoffs or voluntary exit programs.\n"
         f"Channel: {display_name} ({handle})\n"
+        f"Region: {article.region}\n"
         f"Source: {article.source}\n"
         f"Category: {article.category}\n"
         f"Published Date: {published_date_ist}\n"
         f"Headline: {article.title}\n"
-        f"Details: {article.summary[:1200]}\n\n"
+        f"Details: {article.summary[:1600]}\n\n"
+        "Rules:\n"
+        "- Hook viewers in the first 3 seconds with stakes, a surprising number, layoff count, or benchmark claim.\n"
+        "- Write like an energetic tech host talking directly to a friend — sharp, vivid, zero corporate fluff.\n"
+        "- Include concrete numbers, company/model names, regions (US/India/China), funding figures, headcount cuts, or benchmark scores if present.\n"
+        "- NEVER invent facts not in the details above.\n"
+        "- End with ONE short interactive question encouraging comments, plus a quick follow line.\n"
+        "- No emojis or hashtags inside \"segments\".\n\n"
         "Return ONLY valid JSON with keys:\n"
-        '- "headline": crisp punchy headline (max 78 chars)\n'
-        '- "segments": array of 3–4 short spoken lines (10–15 words each, conversational broadcast style, natural pacing, no emojis, NO hashtags):\n'
-        "  - segment 0: attention-grabbing hook naming the news immediately\n"
-        "  - segments 1–2: key facts / why it matters\n"
-        f'  - final segment: quick sign-off ("Follow {display_name} for hourly tech drops.")\n'
-        '- "fact_labels": array of short 2–4 word uppercase tags matching each segment (e.g., "BREAKING STORY", "KEY DETAIL", "WHY IT MATTERS", "HOURLY DROPS")\n'
-        '- "caption": engaging Instagram caption under 480 chars with source credit & news date\n'
-        '- "hashtags": array of 6–10 relevant hashtags starting with #\n'
+        '- "headline": punchy scroll-stopping headline (max 76 chars)\n'
+        '- "segments": array of 4 spoken lines (10–16 words each):\n'
+        "  - 0: punchy hook naming the company/model/layoff/launch\n"
+        "  - 1: biggest fact, number, benchmark, or workforce impact\n"
+        "  - 2: why it matters for engineers, founders, or the global tech industry\n"
+        f'  - 3: interactive question + quick sign-off (e.g., "Are AI layoffs speeding up? Drop your take below and follow {display_name}.")\n'
+        '- "fact_labels": array of 4 short 2–4 word uppercase tags matching each segment (e.g., "AI LAYOFFS", "BENCHMARK SHOCK", "INDIA TECH", "YOUR TAKE?")\n'
+        '- "caption": engaging Instagram caption under 500 chars with key takeaway, an interactive comment question, source credit, and news date\n'
+        '- "hashtags": array of 12–18 high-reach, relevant hashtags starting with # (mix broad tech/Reels tags, niche AI/launch tags, and exact company/model/region/topic tags; no duplicates, no spam tags)\n'
     )
     try:
         resp = requests.post(
@@ -176,29 +247,42 @@ def _try_gemini_script(
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"responseMimeType": "application/json"},
             },
-            timeout=25,
+            timeout=30,
         )
         if resp.status_code != 200:
-            print(f"[script] Gemini API HTTP {resp.status_code}; using built-in writer.")
+            print(f"[script] Gemini ({model}) HTTP {resp.status_code}: {resp.text[:220]}; using built-in writer.")
             return None
         data = resp.json()
         raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
         parsed = json.loads(raw_text)
-        segments = [_sanitize_for_tts(str(s)) for s in parsed.get("segments", []) if str(s).strip()]
+        segments = [
+            _sanitize_for_tts(str(s), handle=handle, display_name=display_name)
+            for s in parsed.get("segments", [])
+            if str(s).strip()
+        ]
         if len(segments) < 3:
             return None
         labels = [str(l).strip().upper()[:26] for l in parsed.get("fact_labels", [])]
         while len(labels) < len(segments):
-            labels.append("KEY DETAIL" if len(labels) < len(segments) - 1 else "HOURLY DROPS")
-        hashtags = [str(h).strip() for h in parsed.get("hashtags", []) if str(h).startswith("#")]
-        if not hashtags:
-            hashtags = _build_hashtags(article, config["instagram"]["default_hashtags"])
+            labels.append("KEY DETAIL" if len(labels) < len(segments) - 1 else "YOUR TAKE?")
+
+        ai_tags = parsed.get("hashtags", [])
+        hashtags = _dedupe_hashtags(
+            [str(h) for h in ai_tags],
+            _build_hashtags(article, config),
+            brand_tag,
+        )
+        base_caption = str(parsed.get("caption", "")).strip()
+        if article.url and article.url not in base_caption:
+            base_caption = f"{base_caption}\n\n🔗 {article.url}"
+        caption = f"{base_caption}\n\n{' '.join(hashtags)}".strip()
+
         return ReelScript(
             headline=_truncate(str(parsed.get("headline", article.title)), 82),
             segments=segments[:4],
             fact_labels=labels[:4],
             voiceover=" ".join(segments[:4]),
-            caption=f"{str(parsed.get('caption', '')).strip()}\n\n{' '.join(hashtags)}".strip(),
+            caption=caption[:2200],
             hashtags=hashtags,
             published_date_ist=published_date_ist,
         )
@@ -212,7 +296,10 @@ def build_reel_script(article: Article, config: dict[str, Any]) -> ReelScript:
     published_date_ist = format_news_date_ist(article.published_iso)
     ai_script = _try_gemini_script(article, config, published_date_ist)
     if ai_script and ai_script.segments:
-        print(f"[script] Built {len(ai_script.segments)} segments via Gemini API.")
+        print(
+            f"[script] Built {len(ai_script.segments)} interactive segments via Gemini "
+            f"({len(ai_script.hashtags)} hashtags) | News date: {published_date_ist}"
+        )
         return ai_script
 
     display_name = config["brand"]["display_name"]
@@ -226,48 +313,52 @@ def build_reel_script(article: Article, config: dict[str, Any]) -> ReelScript:
     if not fact_sentences:
         fact_sentences = sentences
 
-    # Build 3–4 crisp timed voice segments
-    segments: list[str] = [_sanitize_for_tts(f"{article.title}.")]
+    segments: list[str] = [_sanitize_for_tts(f"{article.title}.", handle=handle, display_name=display_name)]
     fact_labels: list[str] = [article.category.upper()]
 
     if fact_sentences:
-        segments.append(_sanitize_for_tts(_truncate(fact_sentences[0], 175)))
+        segments.append(_sanitize_for_tts(_truncate(fact_sentences[0], 175), handle=handle, display_name=display_name))
         fact_labels.append("KEY DETAIL")
     if len(fact_sentences) > 1:
-        segments.append(_sanitize_for_tts(_truncate(fact_sentences[1], 165)))
+        segments.append(_sanitize_for_tts(_truncate(fact_sentences[1], 165), handle=handle, display_name=display_name))
         fact_labels.append("WHY IT MATTERS")
     elif len(segments) == 1:
         segments.append(
-            _sanitize_for_tts(f"Reported by {article.source} in today's {article.category.lower()} news.")
+            _sanitize_for_tts(
+                f"Reported by {article.source} in global {article.category.lower()} news.",
+                handle=handle,
+                display_name=display_name,
+            )
         )
         fact_labels.append("LATEST UPDATE")
 
-    segments.append(f"Follow {display_name} for fresh tech drops every hour.")
-    fact_labels.append("HOURLY DROPS")
+    segments.append(f"What is your take on this? Comment below and follow {display_name}!")
+    fact_labels.append("YOUR TAKE?")
 
     voiceover = " ".join(segments)
-    hashtags = _build_hashtags(article, config["instagram"]["default_hashtags"])
+    hashtags = _build_hashtags(article, config)
     clean_caption_summary = " ".join(fact_sentences[:3]) if fact_sentences else article.summary
     caption = (
         f"⚡ {article.title}\n\n"
-        f"{_truncate(clean_caption_summary, 400)}\n\n"
+        f"{_truncate(clean_caption_summary, 420)}\n\n"
+        f"💬 What's your take? Drop a comment below!\n\n"
         f"📅 {published_date_ist}\n"
         f"📰 Source: {article.source}\n"
         f"{article.url}\n\n"
-        f"Follow {handle} for hourly tech news & new launches.\n\n"
+        f"Follow {handle} for global AI, tech launches & industry updates.\n\n"
         f"{' '.join(hashtags)}"
     )
 
     print(
-        f"[script] Built {len(segments)} timed segments ({len(voiceover.split())} words VO) "
-        f"| News date: {published_date_ist}"
+        f"[script] Built {len(segments)} timed segments via built-in writer "
+        f"({len(voiceover.split())} words VO, {len(hashtags)} hashtags) | News date: {published_date_ist}"
     )
     return ReelScript(
         headline=_truncate(article.title, 82),
         segments=segments,
         fact_labels=fact_labels,
         voiceover=voiceover,
-        caption=caption,
+        caption=caption[:2200],
         hashtags=hashtags,
         published_date_ist=published_date_ist,
     )
