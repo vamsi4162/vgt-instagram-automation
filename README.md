@@ -26,7 +26,7 @@ git init
 git add .
 git commit -m "Initial hourly Instagram Reel automation"
 git branch -M main
-git remote add origin https://github.com/vamsigoddu/vgt-instagram-automation.git
+git remote add origin https://github.com/vamsi4162/vgt-instagram-automation.git
 git push -u origin main
 ```
 
