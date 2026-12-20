@@ -1,10 +1,11 @@
-"""Fetch and select the freshest, highest-signal global tech news (US, India, China, AI & layoffs)."""
+"""Fetch, deduplicate (URL + fuzzy + Gemini), and enrich global tech news."""
 
 from __future__ import annotations
 
 import calendar
 import html
 import json
+import os
 import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -184,6 +185,8 @@ LOW_SIGNAL_PATTERNS = (
     "review:",
     "hands-on:",
     "weekend reads",
+    "weekly digest",
+    "roundup",
     "crossword",
     "wordle",
     "sponsored",
@@ -192,6 +195,18 @@ LOW_SIGNAL_PATTERNS = (
     "best laptops",
     "best phones",
 )
+
+LISTICLE_RE = re.compile(
+    r"\b(\d+\s+(big|top|best|key|major|things|ways|reasons|developments|updates|tools)|top\s+\d+)\b",
+    re.IGNORECASE,
+)
+
+STOPWORDS = {
+    "the", "a", "an", "and", "or", "but", "in", "on", "at", "to", "for", "of",
+    "with", "by", "from", "as", "is", "are", "was", "were", "be", "been", "has",
+    "have", "had", "its", "it", "this", "that", "new", "how", "why", "what",
+    "after", "over", "into", "amid", "more", "says", "said", "claims", "reports",
+}
 
 BOILERPLATE_SENTENCES = (
     "newsletter",
@@ -240,19 +255,26 @@ class Article:
         return asdict(self)
 
 
-def load_posted_urls(history_path: Path) -> set[str]:
+def load_posted_history(history_path: Path) -> tuple[set[str], list[str]]:
     if not history_path.exists():
-        return set()
+        return set(), []
     try:
         data = json.loads(history_path.read_text(encoding="utf-8"))
         if isinstance(data, list):
-            return {
-                item.get("url", item) if isinstance(item, dict) else str(item)
-                for item in data
-            }
+            urls: set[str] = set()
+            titles: list[str] = []
+            for item in data:
+                if isinstance(item, dict):
+                    if item.get("url"):
+                        urls.add(str(item["url"]))
+                    if item.get("title"):
+                        titles.append(str(item["title"]))
+                else:
+                    urls.add(str(item))
+            return urls, titles
     except (json.JSONDecodeError, OSError):
         pass
-    return set()
+    return set(), []
 
 
 def save_posted_article(
@@ -285,6 +307,83 @@ def save_posted_article(
     )
     records = records[-max_entries:]
     history_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
+
+
+def _title_tokens(title: str) -> set[str]:
+    words = re.findall(r"[a-z0-9]+", title.lower())
+    return {w for w in words if len(w) >= 3 and w not in STOPWORDS}
+
+
+def _is_fuzzy_duplicate(candidate_title: str, recent_titles: list[str], threshold: float = 0.56) -> bool:
+    c_toks = _title_tokens(candidate_title)
+    if len(c_toks) < 3:
+        return False
+    for old in recent_titles[-40:]:
+        o_toks = _title_tokens(old)
+        if not o_toks:
+            continue
+        inter = len(c_toks & o_toks)
+        union = len(c_toks | o_toks)
+        if union > 0 and (inter / union) >= threshold:
+            return True
+    return False
+
+
+def _pick_non_duplicate_with_gemini(
+    pool: list[Article],
+    recent_titles: list[str],
+    config: dict[str, Any],
+) -> Article:
+    """Use Gemini to pick the best candidate that doesn't repeat a recent event."""
+    top_candidates = pool[:5]
+    if len(top_candidates) <= 1 or not recent_titles:
+        return top_candidates[0]
+
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return top_candidates[0]
+
+    model = os.getenv("GEMINI_MODEL", "").strip() or config.get("ai", {}).get(
+        "gemini_model", "gemini-3.5-flash-lite"
+    )
+    endpoint = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={api_key}"
+    )
+    cand_block = "\n".join(
+        f"{i}: [{a.source} | {a.category} | score={a.score}] {a.title}"
+        for i, a in enumerate(top_candidates)
+    )
+    hist_block = "\n".join(f"- {t}" for t in recent_titles[-20:])
+    prompt = (
+        "You are selecting the single best tech-news story for an Instagram Reel.\n"
+        "Previously posted Reels (DO NOT pick a story covering the same event/announcement):\n"
+        f"{hist_block}\n\n"
+        "New candidate stories (ranked by freshness & score):\n"
+        f"{cand_block}\n\n"
+        "Pick the lowest-index candidate that covers a GENUINELY NEW event (not already covered above) "
+        "and is a concrete single-event story (avoid vague roundups).\n"
+        'Return ONLY valid JSON: {"selected_index": <int>, "reason": "<short reason>"}'
+    )
+    try:
+        resp = requests.post(
+            endpoint,
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json"},
+            },
+            timeout=15,
+        )
+        if resp.status_code == 200:
+            raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(raw)
+            idx = int(parsed.get("selected_index", 0))
+            if 0 <= idx < len(top_candidates):
+                print(f"[dedup] Gemini picked #{idx}: {parsed.get('reason', '')}")
+                return top_candidates[idx]
+    except Exception as exc:
+        print(f"[dedup] Gemini selector skipped ({exc}); using top score.")
+    return top_candidates[0]
 
 
 def _clean_text(raw: str) -> str:
@@ -351,7 +450,7 @@ def _parse_published_dt(entry: Any) -> datetime:
 
 
 def _extract_body_paragraphs(soup: BeautifulSoup) -> str:
-    """Pull up to 5 clean substantive paragraphs from the article body."""
+    """Pull up to 15 clean substantive paragraphs (~3500 chars) for full detailed scripts."""
     container = soup.find("article") or soup.find("main") or soup.body
     if not container:
         return ""
@@ -360,7 +459,7 @@ def _extract_body_paragraphs(soup: BeautifulSoup) -> str:
     total_len = 0
     for p in container.find_all("p"):
         text = _clean_text(str(p))
-        if len(text) < 55:
+        if len(text) < 45:
             continue
         low = text.lower()
         if any(bp in low for bp in BOILERPLATE_SENTENCES):
@@ -371,7 +470,7 @@ def _extract_body_paragraphs(soup: BeautifulSoup) -> str:
         seen.add(norm)
         chunks.append(text)
         total_len += len(text)
-        if len(chunks) >= 5 or total_len >= 1300:
+        if len(chunks) >= 15 or total_len >= 3500:
             break
     return " ".join(chunks)
 
@@ -381,7 +480,7 @@ def _enrich_from_page(
     existing_image: str | None,
     existing_summary: str,
 ) -> tuple[str | None, str]:
-    """Fetch og:image and substantive article paragraphs so scripts are fact-rich."""
+    """Fetch og:image and full article paragraphs so scripts cover complete details."""
     try:
         resp = requests.get(
             url,
@@ -468,13 +567,14 @@ def _score_article(article: Article, priority: int) -> float:
     if any(kw in title_l for kw in INDIA_KEYWORDS) or any(kw in title_l for kw in CHINA_KEYWORDS):
         score += 8.0
 
-    # Summary context boosts
     if any(kw in summary_l for kw in ("benchmark", "voluntary exit", "layoff", "released", "announced")):
         score += 5.0
 
-    # Strong penalty for tutorials, deals, guides, reviews
+    # Penalize tutorials, deals, guides, reviews, and vague listicles
     if any(pat in title_l for pat in LOW_SIGNAL_PATTERNS):
         score -= 45.0
+    if LISTICLE_RE.search(article.title):
+        score -= 38.0
 
     if article.image_url:
         score += 10.0
@@ -489,9 +589,9 @@ def fetch_latest_article(
     history_path: Path,
     enrich_html: bool = True,
 ) -> Article:
-    """Fetch configured RSS feeds and return the best unposted article."""
+    """Fetch configured RSS feeds, deduplicate (URL + fuzzy + Gemini), and enrich full text."""
     now = datetime.now(timezone.utc)
-    posted_raw = load_posted_urls(history_path)
+    posted_raw, recent_titles = load_posted_history(history_path)
     posted_norm = {_normalize_url(u) for u in posted_raw if u}
 
     news_cfg = config.get("news", {})
@@ -528,6 +628,8 @@ def fetch_latest_article(
             norm_url = _normalize_url(raw_url)
             if raw_url in posted_raw or norm_url in posted_norm:
                 continue
+            if _is_fuzzy_duplicate(title, recent_titles):
+                continue
 
             pub_dt = _parse_published_dt(entry)
             age_hours = max(0.0, (now - pub_dt).total_seconds() / 3600.0)
@@ -557,7 +659,7 @@ def fetch_latest_article(
     fresh = [a for a in candidates if a.age_hours <= max_age]
     pool = fresh if fresh else candidates
     pool.sort(key=lambda a: a.score, reverse=True)
-    chosen = pool[0]
+    chosen = _pick_non_duplicate_with_gemini(pool, recent_titles, config)
 
     if enrich_html:
         chosen.image_url, chosen.summary = _enrich_from_page(
@@ -569,6 +671,7 @@ def fetch_latest_article(
 
     print(
         f"[fetch] Selected ({chosen.age_hours:.1f}h old, score={chosen.score}, "
-        f"cat={chosen.category}, region={chosen.region}): {chosen.title} [{chosen.source}]"
+        f"cat={chosen.category}, region={chosen.region}, summary={len(chosen.summary)} chars): "
+        f"{chosen.title} [{chosen.source}]"
     )
     return chosen

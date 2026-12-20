@@ -23,7 +23,7 @@
     "edge_voice": "en-US-AndrewNeural",
     "min_slide_seconds": 3.8,
     "outro_seconds": 2.9,
-    "max_duration_seconds": 55
+    "max_duration_seconds": 65
   },
   "news": {
     "max_article_age_hours": 14,
@@ -134,14 +134,19 @@
     "fb_page_id": "1456439434226405",
     "graph_api_version": "v21.0",
     "default_hashtags": [
+      "#Reels",
+      "#InstagramReels",
+      "#TechReels",
+      "#ExplorePage",
+      "#ViralReels",
+      "#TrendingNow",
       "#TechNews",
       "#AI",
       "#ArtificialIntelligence",
-      "#TechReels",
-      "#TechUpdates",
-      "#GlobalTech",
       "#Innovation",
       "#FutureOfTech",
+      "#TechUpdates",
+      "#GlobalTech",
       "#TechLaunches"
     ],
     "brand_hashtag": "#VGTAutomation"

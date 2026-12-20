@@ -130,7 +130,7 @@ def _dedupe_hashtags(raw_tags: list[str], fallback: list[str], brand_tag: str) -
             continue
         seen.add(low)
         cleaned.append(t)
-        if len(cleaned) >= 18:
+        if len(cleaned) >= 22:
             break
     return cleaned
 
@@ -213,32 +213,31 @@ def _try_gemini_script(
         f"{model}:generateContent?key={api_key}"
     )
     prompt = (
-        "You are scripting a sharp, high-retention 22–28 second vertical Instagram Reel for a global tech & AI news channel "
-        "covering US, India, China, AI model launches, benchmarks, Silicon Valley, and AI-driven layoffs or voluntary exit programs.\n"
+        "You are scripting a complete, high-retention 35–48 second vertical Instagram Reel for a global tech & AI news channel "
+        "(US, India, China, AI models, benchmarks, launches, and AI layoffs / voluntary exit plans).\n"
         f"Channel: {display_name} ({handle})\n"
-        f"Region: {article.region}\n"
-        f"Source: {article.source}\n"
-        f"Category: {article.category}\n"
+        f"Region: {article.region} | Source: {article.source} | Category: {article.category}\n"
         f"Published Date: {published_date_ist}\n"
         f"Headline: {article.title}\n"
-        f"Details: {article.summary[:1600]}\n\n"
+        f"Full Article Details: {article.summary[:3500]}\n\n"
         "Rules:\n"
-        "- Hook viewers in the first 3 seconds with stakes, a surprising number, layoff count, or benchmark claim.\n"
-        "- Write like an energetic tech host talking directly to a friend — sharp, vivid, zero corporate fluff.\n"
-        "- Include concrete numbers, company/model names, regions (US/India/China), funding figures, headcount cuts, or benchmark scores if present.\n"
+        "- Give the COMPLETE story with real substance—do NOT leave viewers hanging or stop mid-explanation.\n"
+        "- Every segment must be a complete, natural spoken thought (no half-finished points, no vague filler).\n"
+        "- Include concrete numbers, model specs, benchmark scores, funding/layoff counts, company names, and what happens next if present in the article.\n"
         "- NEVER invent facts not in the details above.\n"
-        "- End with ONE short interactive question encouraging comments, plus a quick follow line.\n"
+        "- End with ONE specific interactive question about this exact story + quick follow CTA.\n"
         "- No emojis or hashtags inside \"segments\".\n\n"
         "Return ONLY valid JSON with keys:\n"
         '- "headline": punchy scroll-stopping headline (max 76 chars)\n'
-        '- "segments": array of 4 spoken lines (10–16 words each):\n'
-        "  - 0: punchy hook naming the company/model/layoff/launch\n"
-        "  - 1: biggest fact, number, benchmark, or workforce impact\n"
-        "  - 2: why it matters for engineers, founders, or the global tech industry\n"
-        f'  - 3: interactive question + quick sign-off (e.g., "Are AI layoffs speeding up? Drop your take below and follow {display_name}.")\n'
-        '- "fact_labels": array of 4 short 2–4 word uppercase tags matching each segment (e.g., "AI LAYOFFS", "BENCHMARK SHOCK", "INDIA TECH", "YOUR TAKE?")\n'
-        '- "caption": engaging Instagram caption under 500 chars with key takeaway, an interactive comment question, source credit, and news date\n'
-        '- "hashtags": array of 12–18 high-reach, relevant hashtags starting with # (mix broad tech/Reels tags, niche AI/launch tags, and exact company/model/region/topic tags; no duplicates, no spam tags)\n'
+        '- "segments": array of 5 to 6 complete spoken segments (15–24 words each):\n'
+        "  - 0: Hook — what happened, who is involved, and why it's big\n"
+        "  - 1: Core details — exact announcement, numbers, model/product specs, or headcount impact\n"
+        "  - 2: Deeper context — how it works, benchmark/competitor comparison, or rollout timeline\n"
+        "  - 3: Impact — what this changes for engineers, startups, users, or the market\n"
+        f'  - 4 (or 5): Specific comment question about this story + "Follow {display_name} for more."\n'
+        '- "fact_labels": array of 2–4 word uppercase tags matching each segment (e.g., "BREAKING", "THE NUMBERS", "HOW IT WORKS", "THE IMPACT", "YOUR TAKE?")\n'
+        '- "caption": complete, well-formatted Instagram caption (450–700 chars, full summary with zero mid-sentence "..." cutoffs, interactive question, source credit, and news date)\n'
+        '- "hashtags": array of 16–22 high-reach hashtags starting with # (mix Reels discovery tags like #Reels #InstagramReels #TechReels #ExplorePage #ViralReels with broad AI/tech tags and exact company/model/region/topic tags; no duplicates)\n'
     )
     try:
         resp = requests.post(
@@ -279,9 +278,9 @@ def _try_gemini_script(
 
         return ReelScript(
             headline=_truncate(str(parsed.get("headline", article.title)), 82),
-            segments=segments[:4],
-            fact_labels=labels[:4],
-            voiceover=" ".join(segments[:4]),
+            segments=segments[:6],
+            fact_labels=labels[:6],
+            voiceover=" ".join(segments[:6]),
             caption=caption[:2200],
             hashtags=hashtags,
             published_date_ist=published_date_ist,
