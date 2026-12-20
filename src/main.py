@@ -1,0 +1,100 @@
+"""Entry point for VGT Automation hourly Instagram Reel pipeline."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+SRC_DIR = ROOT_DIR / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from fetch_news import fetch_latest_article, save_posted_article  # noqa: E402
+from make_reel import render_reel  # noqa: E402
+from publish import (  # noqa: E402
+    host_video_publicly,
+    publish_via_meta_graph,
+    publish_via_zapier_webhook,
+)
+from script_writer import build_reel_script  # noqa: E402
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Hourly Instagram Tech News Reel pipeline.")
+    parser.add_argument(
+        "--publisher",
+        choices=("meta", "zapier", "none"),
+        default="meta",
+        help="Publishing backend (default: meta).",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Fetch news, build script, and render MP4 without uploading or publishing.",
+    )
+    parser.add_argument(
+        "--skip-enrich",
+        action="store_true",
+        help="Skip fetching the full article HTML for og:image/description.",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=ROOT_DIR / "out",
+        help="Directory for rendered slides, audio, metadata, and reel.mp4.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    load_dotenv(ROOT_DIR / ".env")
+    args = parse_args()
+
+    config = json.loads((ROOT_DIR / "config.json").read_text(encoding="utf-8"))
+    history_path = ROOT_DIR / "data" / "posted.json"
+    out_dir: Path = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    article = fetch_latest_article(
+        config=config,
+        history_path=history_path,
+        enrich_html=not args.skip_enrich,
+    )
+    script = build_reel_script(article, config)
+
+    # Save metadata alongside rendered Reel for easy inspection
+    (out_dir / "article.json").write_text(
+        json.dumps(article.to_dict(), indent=2), encoding="utf-8"
+    )
+    (out_dir / "script.json").write_text(
+        json.dumps(script.to_dict(), indent=2), encoding="utf-8"
+    )
+    (out_dir / "caption.txt").write_text(script.caption, encoding="utf-8")
+
+    mp4_path = render_reel(article, script, config, out_dir)
+    print(f"[main] Reel ready: {mp4_path}")
+
+    if args.dry_run or args.publisher == "none":
+        print("[main] Dry run complete — skipping upload and publish.")
+        return 0
+
+    video_url = host_video_publicly(mp4_path)
+
+    if args.publisher == "meta":
+        media_id = publish_via_meta_graph(video_url, script.caption, config)
+    else:
+        media_id = publish_via_zapier_webhook(video_url, script.caption, article)
+
+    max_entries = int(config.get("news", {}).get("max_history_entries", 500))
+    save_posted_article(history_path, article, media_id=media_id, max_entries=max_entries)
+    print(f"[main] Saved posted record to {history_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

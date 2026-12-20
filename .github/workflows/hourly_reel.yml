@@ -1,0 +1,97 @@
+name: Hourly Tech News Reel
+
+on:
+  schedule:
+    # Runs at the top of every hour (UTC). Adjust minutes if you prefer an offset.
+    - cron: "0 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Render Reel & upload artifact only (do not post to Instagram)"
+        required: true
+        type: boolean
+        default: true
+      publisher:
+        description: "Publishing backend"
+        required: true
+        type: choice
+        options:
+          - meta
+          - zapier
+          - none
+        default: meta
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hourly-reel
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install ffmpeg and clean fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-liberation
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Reel pipeline
+        env:
+          IG_USER_ID: ${{ secrets.IG_USER_ID || '17841454178880383' }}
+          META_ACCESS_TOKEN: ${{ secrets.META_ACCESS_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_UPLOAD_PRESET: ${{ secrets.CLOUDINARY_UPLOAD_PRESET }}
+          ZAPIER_WEBHOOK_URL: ${{ secrets.ZAPIER_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            python src/main.py --dry-run --publisher "${{ inputs.publisher }}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python src/main.py --publisher "${{ inputs.publisher }}"
+          else
+            python src/main.py --publisher meta
+          fi
+
+      - name: Upload preview Reel artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reel-${{ github.run_number }}
+          path: |
+            out/reel.mp4
+            out/caption.txt
+            out/article.json
+            out/slide_1.png
+            out/slide_2.png
+            out/slide_3.png
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Commit updated posted.json history
+        if: success() && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+        run: |
+          if ! git diff --quiet data/posted.json; then
+            git config user.name "vgt-automation-bot"
+            git config user.email "actions@github.com"
+            git add data/posted.json
+            git commit -m "chore: record posted Reel (#${{ github.run_number }})"
+            git push
+          fi

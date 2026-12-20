@@ -1,0 +1,76 @@
+{
+  "brand": {
+    "handle": "@vgt_automation",
+    "display_name": "VGT Automation",
+    "tagline": "Follow @vgt_automation for hourly tech drops",
+    "accent_color": "#00D4FF",
+    "secondary_accent": "#7B61FF",
+    "background_top": "#0A0E1A",
+    "background_bottom": "#111A30"
+  },
+  "video": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "voice": "en-US-AndrewNeural",
+    "min_slide_seconds": 3.5,
+    "outro_seconds": 2.8,
+    "max_duration_seconds": 55
+  },
+  "news": {
+    "max_article_age_hours": 12,
+    "max_history_entries": 500,
+    "feeds": [
+      {
+        "name": "TechCrunch",
+        "category": "TECH NEWS",
+        "url": "https://techcrunch.com/feed/",
+        "priority": 1
+      },
+      {
+        "name": "The Verge",
+        "category": "TECH & GADGETS",
+        "url": "https://www.theverge.com/rss/index.xml",
+        "priority": 1
+      },
+      {
+        "name": "Ars Technica",
+        "category": "DEEP TECH",
+        "url": "https://feeds.arstechnica.com/arstechnica/technology-lab",
+        "priority": 2
+      },
+      {
+        "name": "Product Hunt",
+        "category": "NEW LAUNCH",
+        "url": "https://www.producthunt.com/feed",
+        "priority": 2
+      },
+      {
+        "name": "Engadget",
+        "category": "GADGET LAUNCH",
+        "url": "https://www.engadget.com/rss.xml",
+        "priority": 2
+      },
+      {
+        "name": "Hacker News",
+        "category": "TRENDING TECH",
+        "url": "https://hnrss.org/frontpage?count=15",
+        "priority": 3
+      }
+    ]
+  },
+  "instagram": {
+    "ig_user_id": "17841454178880383",
+    "fb_page_id": "1456439434226405",
+    "graph_api_version": "v21.0",
+    "default_hashtags": [
+      "#TechNews",
+      "#TechLaunches",
+      "#AI",
+      "#Innovation",
+      "#Gadgets",
+      "#TechUpdates",
+      "#VGTAutomation"
+    ]
+  }
+}
