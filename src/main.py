@@ -23,6 +23,7 @@ from publish import (  # noqa: E402
     publish_via_meta_graph,
     publish_via_zapier_webhook,
 )
+from publish_youtube import publish_youtube_short  # noqa: E402
 from script_writer import build_reel_script  # noqa: E402
 
 
@@ -119,6 +120,15 @@ def main() -> int:
                 print(f"[main] Warning: Carousel publish failed (Reel succeeded): {exc}")
     else:
         media_id = publish_via_zapier_webhook(video_url, script.caption, article)
+
+    if config.get("youtube", {}).get("enabled", False):
+        try:
+            yt_id = publish_youtube_short(mp4_path, article, script, config)
+            (out_dir / "youtube_url.txt").write_text(
+                f"https://youtube.com/shorts/{yt_id}", encoding="utf-8"
+            )
+        except Exception as exc:
+            print(f"[main] Warning: YouTube Shorts upload failed (Instagram unaffected): {exc}")
 
     max_entries = int(config.get("news", {}).get("max_history_entries", 500))
     save_posted_article(

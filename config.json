@@ -152,5 +152,10 @@
       "#TechLaunches"
     ],
     "brand_hashtag": "#VGTechNews"
+  },
+  "youtube": {
+    "enabled": true,
+    "privacy_status": "public",
+    "category_id": "28"
   }
 }
