@@ -101,9 +101,18 @@ BOILERPLATE_SENTENCES = (
     "affiliate",
     "commission",
     "follow us",
+    "follow this topic",
     "read more",
     "click here",
     "copyright",
+    "posts from this topic",
+    "daily email digest",
+    "homepage feed",
+    "will be added to your",
+    "manage your preferences",
+    "already a subscriber",
+    "log in to read",
+    "create a free account",
 )
 
 
@@ -232,6 +241,7 @@ def _extract_body_paragraphs(soup: BeautifulSoup) -> str:
     if not container:
         return ""
     chunks: list[str] = []
+    seen: set[str] = set()
     total_len = 0
     for p in container.find_all("p"):
         text = _clean_text(str(p))
@@ -240,9 +250,13 @@ def _extract_body_paragraphs(soup: BeautifulSoup) -> str:
         low = text.lower()
         if any(bp in low for bp in BOILERPLATE_SENTENCES):
             continue
+        norm = re.sub(r"\W+", "", low)[:60]
+        if norm in seen:
+            continue
+        seen.add(norm)
         chunks.append(text)
         total_len += len(text)
-        if len(chunks) >= 4 or total_len >= 900:
+        if len(chunks) >= 5 or total_len >= 1200:
             break
     return " ".join(chunks)
 
@@ -287,10 +301,17 @@ def _enrich_from_page(
                 meta_desc = _clean_text(tag["content"])
                 break
 
-        best_summary = existing_summary
-        if len(body_text) > len(best_summary):
+        # Prefer clean body paragraphs, and skip RSS summaries polluted by site boilerplate
+        clean_existing = existing_summary
+        if any(bp in clean_existing.lower() for bp in BOILERPLATE_SENTENCES):
+            clean_existing = ""
+
+        best_summary = clean_existing
+        if len(body_text) >= 80 and len(body_text) >= len(best_summary):
             best_summary = body_text
-        elif len(meta_desc) > len(best_summary):
+        elif len(meta_desc) > len(best_summary) and not any(
+            bp in meta_desc.lower() for bp in BOILERPLATE_SENTENCES
+        ):
             best_summary = meta_desc
 
         return image_url, best_summary

@@ -24,6 +24,13 @@ NOISE_PATTERNS = (
     "affiliate",
     "copyright",
     "comments",
+    "posts from this topic",
+    "daily email digest",
+    "homepage feed",
+    "will be added to your",
+    "follow this topic",
+    "already a subscriber",
+    "create a free account",
 )
 
 
@@ -190,11 +197,11 @@ def build_reel_script(article: Article, config: dict[str, Any]) -> ReelScript:
         f"Reported by {article.source} — here are the key details.", 112
     )
 
-    bullets = [_truncate(s, 118) for s in fact_sentences[:3]]
+    bullets = [_truncate(s, 155) for s in fact_sentences[:3]]
     fallback_facts = [
-        _truncate(f"First reported by {article.source} in today's {article.category.lower()} cycle.", 115),
-        _truncate(f"Full story and official announcement details are linked in the caption.", 115),
-        _truncate(f"Part of our hourly radar covering major launches and tech shifts.", 115),
+        _truncate(f"First reported by {article.source} under {article.category}.", 130),
+        "Full story and official announcement details are linked in the caption.",
+        "Part of our hourly radar covering major launches and tech shifts.",
     ]
     for fb in fallback_facts:
         if len(bullets) >= 3:
@@ -215,9 +222,11 @@ def build_reel_script(article: Article, config: dict[str, Any]) -> ReelScript:
     voiceover = _sanitize_for_tts(" ".join(vo_parts))
 
     hashtags = _build_hashtags(article, config["instagram"]["default_hashtags"])
+    # Clean summary for caption (deduplicated & noise-free)
+    clean_caption_summary = " ".join(fact_sentences[:3]) if fact_sentences else article.summary
     caption = (
         f"⚡ {article.title}\n\n"
-        f"{_truncate(article.summary, 420)}\n\n"
+        f"{_truncate(clean_caption_summary, 420)}\n\n"
         f"Source: {article.source}\n"
         f"{article.url}\n\n"
         f"Follow {handle} for hourly tech news & new launches.\n\n"

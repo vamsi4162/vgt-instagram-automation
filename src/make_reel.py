@@ -362,12 +362,15 @@ def _render_slide_2(
         tx = margin
 
     d.text((tx, header_y + 2), "THE BREAKDOWN", font=_load_font(26, weight="bold"), fill=(*accent, 255))
-    mini_font = _load_font(34, weight="bold")
-    mini_lines = _wrap_text(d, script.headline, mini_font, w - margin - tx)[:2]
+    mini_font = _load_font(31, weight="bold")
+    mini_lines = _wrap_text(d, script.headline, mini_font, w - margin - tx)
+    if len(mini_lines) > 2:
+        mini_lines = mini_lines[:2]
+        mini_lines[1] = mini_lines[1].rstrip(" .,;:-") + "…"
     my = header_y + 42
     for line in mini_lines:
         d.text((tx, my), line, font=mini_font, fill=(245, 248, 255, 255))
-        my += 44
+        my += 42
 
     # 3 spacious glass cards filling the vertical sweet spot cleanly
     card_top = 456
@@ -420,10 +423,13 @@ def _render_slide_2(
         font=_load_font(28, weight="bold"),
         fill=(195, 210, 235, 240),
     )
+    right_label = "FULL LINK IN CAPTION"
+    right_font = _load_font(24, weight="medium")
+    rb = d.textbbox((0, 0), right_label, font=right_font)
     d.text(
-        (w - margin - 260, attr_y + 28),
-        "FULL LINK IN CAPTION",
-        font=_load_font(24, weight="medium"),
+        (w - margin - (rb[2] - rb[0]), attr_y + 30),
+        right_label,
+        font=right_font,
         fill=(148, 163, 194, 220),
     )
 
