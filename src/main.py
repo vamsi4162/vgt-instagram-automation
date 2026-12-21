@@ -108,16 +108,22 @@ def main() -> int:
         print("[main] Host-only complete — ready for external publish.")
         return 0
 
+    media_id: str | None = None
     carousel_media_id: str | None = None
+    yt_id: str | None = None
+
     if args.publisher == "meta":
-        media_id = publish_via_meta_graph(video_url, script.caption, config)
+        try:
+            media_id = publish_via_meta_graph(video_url, script.caption, config)
+        except Exception as exc:
+            print(f"[main] Warning: Instagram Reel publish failed: {exc}")
         if carousel_urls:
             try:
                 carousel_media_id = publish_carousel_via_meta_graph(
                     carousel_urls, script.caption, config
                 )
             except Exception as exc:
-                print(f"[main] Warning: Carousel publish failed (Reel succeeded): {exc}")
+                print(f"[main] Warning: Carousel publish failed: {exc}")
     else:
         media_id = publish_via_zapier_webhook(video_url, script.caption, article)
 
@@ -128,7 +134,11 @@ def main() -> int:
                 f"https://youtube.com/shorts/{yt_id}", encoding="utf-8"
             )
         except Exception as exc:
-            print(f"[main] Warning: YouTube Shorts upload failed (Instagram unaffected): {exc}")
+            print(f"[main] Warning: YouTube Shorts upload failed: {exc}")
+
+    if not (media_id or carousel_media_id or yt_id):
+        print("[main] Error: All publishing targets failed.")
+        return 1
 
     max_entries = int(config.get("news", {}).get("max_history_entries", 500))
     save_posted_article(
