@@ -130,7 +130,7 @@ def _dedupe_hashtags(raw_tags: list[str], fallback: list[str], brand_tag: str) -
             continue
         seen.add(low)
         cleaned.append(t)
-        if len(cleaned) >= 22:
+        if len(cleaned) >= 28:
             break
     return cleaned
 
