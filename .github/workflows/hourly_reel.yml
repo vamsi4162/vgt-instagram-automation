@@ -2,8 +2,8 @@ name: Automated Tech News Reel
 
 on:
   schedule:
-    # Runs every 2 hours (UTC). Change to "0 * * * *" for hourly or "0 */4 * * *" for every 4 hours.
-    - cron: "0 */2 * * *"
+    # Runs every 2 hours at :23 UTC (off-peak minute to reduce GitHub cron delays/drops).
+    - cron: "23 */2 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
