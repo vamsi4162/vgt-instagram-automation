@@ -82,6 +82,7 @@ def main() -> int:
             source=config.get("brand", {}).get("display_name", "VG Tech News"),
             category="AI & MODELS",
             published_iso=now_iso,
+            age_hours=0.0,
             summary=" ".join(paragraphs),
             image_url=None,
             region="GLOBAL",
