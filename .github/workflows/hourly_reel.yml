@@ -21,6 +21,16 @@ on:
           - host_only
           - none
         default: meta
+      custom_title:
+        description: "Optional one-off custom headline (leave empty for normal RSS news)"
+        required: false
+        type: string
+        default: ""
+      custom_script:
+        description: "Optional one-off custom narration script (leave empty for normal RSS news)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -91,6 +101,8 @@ jobs:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          CUSTOM_TITLE: ${{ inputs.custom_title }}
+          CUSTOM_SCRIPT: ${{ inputs.custom_script }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |

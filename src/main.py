@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -14,7 +16,7 @@ SRC_DIR = ROOT_DIR / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from fetch_news import fetch_latest_article, save_posted_article  # noqa: E402
+from fetch_news import Article, fetch_latest_article, save_posted_article  # noqa: E402
 from make_carousel import render_carousel  # noqa: E402
 from make_reel import render_reel  # noqa: E402
 from publish import (  # noqa: E402
@@ -63,12 +65,50 @@ def main() -> int:
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    article = fetch_latest_article(
-        config=config,
-        history_path=history_path,
-        enrich_html=not args.skip_enrich,
-    )
-    script = build_reel_script(article, config)
+    custom_script = os.getenv("CUSTOM_SCRIPT", "").strip()
+    custom_title = os.getenv("CUSTOM_TITLE", "").strip()
+    if custom_script:
+        import re
+        from script_writer import ReelScript, format_news_date_ist
+
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", custom_script) if p.strip()]
+        if not paragraphs:
+            paragraphs = [custom_script]
+        headline = custom_title or paragraphs[0][:90]
+        now_iso = datetime.now(timezone.utc).isoformat()
+        article = Article(
+            title=headline,
+            url="https://vgtechnews.local/custom",
+            source=config.get("brand", {}).get("display_name", "VG Tech News"),
+            category="AI & MODELS",
+            published_iso=now_iso,
+            summary=" ".join(paragraphs),
+            image_url=None,
+            region="GLOBAL",
+            score=100.0,
+        )
+        hashtags = list(config.get("instagram", {}).get("default_hashtags", []))[:26]
+        brand_tag = config.get("instagram", {}).get("brand_hashtag", "")
+        if brand_tag and brand_tag not in hashtags:
+            hashtags.append(brand_tag)
+        caption = f"{headline}\n\n" + "\n\n".join(paragraphs) + "\n\n" + " ".join(hashtags)
+        script = ReelScript(
+            headline=headline,
+            segments=paragraphs,
+            fact_labels=["KEY UPDATE"] * len(paragraphs),
+            voiceover=" ".join(paragraphs),
+            caption=caption[:2150],
+            hashtags=hashtags,
+            published_date_ist=format_news_date_ist(now_iso),
+        )
+        print(f"[main] Using one-off custom script: {headline} ({len(paragraphs)} segments)")
+    else:
+        article = fetch_latest_article(
+            config=config,
+            history_path=history_path,
+            enrich_html=not args.skip_enrich,
+        )
+        script = build_reel_script(article, config)
 
     (out_dir / "article.json").write_text(
         json.dumps(article.to_dict(), indent=2), encoding="utf-8"
