@@ -283,31 +283,62 @@ def _allocate_word_timings(text: str, start: float, end: float) -> list[tuple[st
     return timed
 
 
-def _build_ambient_bed(total_samples: int, sr: int) -> np.ndarray:
-    """Subtle, warm, royalty-free tech ambient synth pad ducked softly beneath speech."""
+def _build_ambient_bed(total_samples: int, sr: int, ffmpeg_exe: str | None = None) -> np.ndarray:
+    """Rich royalty-free tech news background music bed (uses assets/bgm.mp3 if present)."""
+    custom_bgm = ROOT_DIR / "assets" / "bgm.mp3"
+    if custom_bgm.exists() and ffmpeg_exe:
+        try:
+            bgm = _decode_to_float_mono(ffmpeg_exe, custom_bgm, sr=sr)
+            if len(bgm) > sr:
+                reps = (total_samples + len(bgm) - 1) // len(bgm)
+                bed = np.tile(bgm, reps)[:total_samples].astype(np.float32)
+                fade_len = min(total_samples // 4, int(sr * 1.4))
+                if fade_len > 0:
+                    bed[:fade_len] *= np.linspace(0.0, 1.0, fade_len, dtype=np.float32)
+                    bed[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
+                peak = float(np.max(np.abs(bed))) or 1.0
+                return (bed / peak) * 0.11  # ~-19 dB gentle BGM under narration
+        except Exception as exc:
+            print(f"[bgm] Custom assets/bgm.mp3 failed ({exc}); using procedural track.")
+
     t = np.arange(total_samples, dtype=np.float32) / float(sr)
-    # Soft A-minor-9th pad (warm low frequencies, zero harsh buzz)
-    chord = (
-        0.42 * np.sin(2.0 * np.pi * 110.0 * t)
-        + 0.24 * np.sin(2.0 * np.pi * 164.81 * t)
-        + 0.18 * np.sin(2.0 * np.pi * 220.0 * t)
-        + 0.12 * np.sin(2.0 * np.pi * 261.63 * t)
-        + 0.08 * np.sin(2.0 * np.pi * 329.63 * t)
+    # 4-bar modern tech/news chord progression (Am -> F -> C -> G, 4s per bar)
+    chords = np.array([
+        [110.00, 164.81, 220.00, 261.63],  # Am
+        [87.31,  130.81, 174.61, 220.00],  # F
+        [130.81, 196.00, 261.63, 329.63],  # C
+        [98.00,  146.83, 196.00, 246.94],  # G
+    ], dtype=np.float32)
+    bar_idx = ((t / 4.0).astype(np.int32)) % len(chords)
+    pad = (
+        0.38 * np.sin(2.0 * np.pi * chords[bar_idx, 0] * t)
+        + 0.25 * np.sin(2.0 * np.pi * chords[bar_idx, 1] * t)
+        + 0.20 * np.sin(2.0 * np.pi * chords[bar_idx, 2] * t)
+        + 0.17 * np.sin(2.0 * np.pi * chords[bar_idx, 3] * t)
     )
-    # Gentle slow breathing swell + very subtle rhythmic pulse
-    lfo = 0.65 + 0.35 * np.sin(2.0 * np.pi * 0.18 * t)
-    pulse = 0.85 + 0.15 * np.sin(2.0 * np.pi * 1.5 * t)
-    bed = chord * lfo * pulse
+    # Soft rhythmic pulse at 112 BPM (~1.867 beats/sec)
+    beat_phase = (t * (112.0 / 60.0)) % 1.0
+    kick_env = np.exp(-beat_phase * 14.0)
+    sub_bass = 0.28 * np.sin(2.0 * np.pi * 58.0 * t) * kick_env
+
+    # Gentle arpeggio shimmer
+    arp_freqs = np.array([220.0, 261.63, 329.63, 392.0], dtype=np.float32)
+    arp_idx = (t * 3.733).astype(np.int32) % 4
+    arp_env = np.exp(-((t * 3.733) % 1.0) * 7.5)
+    arp = 0.10 * np.sin(2.0 * np.pi * arp_freqs[arp_idx] * t) * arp_env
+
+    lfo = 0.78 + 0.22 * np.sin(2.0 * np.pi * 0.25 * t)
+    bed = (pad * lfo) + sub_bass + arp
 
     # Fade in/out smoothly
-    fade_len = min(total_samples // 4, int(sr * 1.2))
+    fade_len = min(total_samples // 4, int(sr * 1.4))
     if fade_len > 0:
         bed[:fade_len] *= np.linspace(0.0, 1.0, fade_len, dtype=np.float32)
         bed[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
 
-    # Very subtle (~-27 dB) so voice stays crystal clear
+    # Balanced (~-18 dB) so music feels energetic while Bella's voice stays crystal clear
     peak = float(np.max(np.abs(bed))) or 1.0
-    return (bed / peak) * 0.042
+    return (bed / peak) * 0.115
 
 
 def _write_wav_int16(path: Path, samples: np.ndarray, sr: int) -> None:
@@ -371,7 +402,7 @@ def _build_timed_audio(
     voice_wav = out_dir / "voiceover.wav"
     _write_wav_int16(voice_wav, voice_track, sr)
 
-    ambient = _build_ambient_bed(len(voice_track), sr)
+    ambient = _build_ambient_bed(len(voice_track), sr, ffmpeg_exe=ffmpeg_exe)
     master = voice_track + ambient
     master_wav = out_dir / "master_audio.wav"
     _write_wav_int16(master_wav, master, sr)
@@ -393,9 +424,10 @@ def _build_timed_audio(
     for fi in range(1, len(rms)):
         smooth_rms[fi] = 0.52 * smooth_rms[fi - 1] + 0.48 * rms[fi]
 
+    voice_name = config["video"].get("kokoro_voice", "af_bella")
     print(
         f"[tts] Built {len(timed_segments)} timed segments via "
-        f"{'Kokoro (am_michael)' if kokoro else 'backup TTS'} | total={total_dur:.2f}s"
+        f"{f'Kokoro ({voice_name})' if kokoro else 'backup TTS'} | total={total_dur:.2f}s"
     )
     return master_wav, timed_segments, total_dur, smooth_rms
 
@@ -528,6 +560,107 @@ def _draw_waveform_pill(
             fill=(*accent, 235),
         )
     d.text((x0 + 128, y0 + 14), brand_label, font=font_small, fill=(224, 235, 255, 235))
+
+
+def _draw_lipsync_avatar(
+    canvas: Image.Image,
+    energy: float,
+    t: float,
+    accent: tuple[int, int, int],
+    center: tuple[int, int] = (935, 1735),
+    radius: int = 86,
+) -> None:
+    """Stylized 2D tech-news presenter badge with real-time RMS lip sync, blink & head bob."""
+    cx, base_cy = center
+    bob = int(math.sin(t * 5.2) * (1.8 + 4.2 * energy))
+    cy = base_cy + bob
+
+    layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer, "RGBA")
+
+    # Pulsing outer ring synced to voice energy
+    pulse_r = radius + 6 + int(10 * energy)
+    d.ellipse(
+        [(cx - pulse_r, cy - pulse_r), (cx + pulse_r, cy + pulse_r)],
+        fill=(*accent, int(35 + 55 * energy)),
+        outline=(*accent, int(175 + 75 * energy)),
+        width=4,
+    )
+
+    # Inner dark studio backdrop circle
+    d.ellipse(
+        [(cx - radius, cy - radius), (cx + radius, cy + radius)],
+        fill=(10, 16, 32, 245),
+    )
+
+    # Clip avatar parts inside a local square then paste with circular mask
+    sz = radius * 2
+    av = Image.new("RGBA", (sz, sz), (10, 16, 32, 255))
+    ad = ImageDraw.Draw(av, "RGBA")
+    ac = radius
+
+    # Shoulders / sleek blazer
+    ad.ellipse([(ac - 64, ac + 30), (ac + 64, ac + 115)], fill=(28, 38, 68, 255))
+    ad.polygon([(ac - 16, ac + 36), (ac + 16, ac + 36), (ac, ac + 68)], fill=(*accent, 235))
+
+    # Hair back (stylized modern bob)
+    ad.ellipse([(ac - 46, ac - 58), (ac + 46, ac + 28)], fill=(22, 28, 48, 255))
+
+    # Neck
+    ad.rectangle([(ac - 11, ac + 16), (ac + 11, ac + 42)], fill=(238, 198, 174, 255))
+
+    # Face
+    ad.ellipse([(ac - 34, ac - 44), (ac + 34, ac + 24)], fill=(246, 208, 184, 255))
+
+    # Hair bangs / top arc
+    ad.chord([(ac - 40, ac - 56), (ac + 40, ac - 4)], start=180, end=360, fill=(28, 35, 58, 255))
+    ad.polygon([(ac - 34, ac - 26), (ac - 8, ac - 42), (ac + 18, ac - 34), (ac + 34, ac - 20), (ac + 32, ac - 40), (ac - 32, ac - 40)], fill=(28, 35, 58, 255))
+
+    # Eyes (blink naturally every ~3.4s)
+    blink_phase = t % 3.4
+    is_blinking = 3.24 < blink_phase < 3.36
+    eye_y = ac - 12
+    for ex in (ac - 13, ac + 13):
+        if is_blinking:
+            ad.line([(ex - 6, eye_y), (ex + 6, eye_y)], fill=(24, 30, 48, 255), width=3)
+        else:
+            ad.ellipse([(ex - 5, eye_y - 5), (ex + 5, eye_y + 5)], fill=(24, 30, 48, 255))
+            ad.ellipse([(ex - 2, eye_y - 3), (ex + 1, eye_y)], fill=(255, 255, 255, 240))
+
+    # Subtle rosy blush (drawn via alpha overlay so it blends softly over skin)
+    blush = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+    bd = ImageDraw.Draw(blush, "RGBA")
+    bd.ellipse([(ac - 26, ac - 2), (ac - 14, ac + 6)], fill=(244, 143, 143, 65))
+    bd.ellipse([(ac + 14, ac - 2), (ac + 26, ac + 6)], fill=(244, 143, 143, 65))
+    av.alpha_composite(blush)
+    ad = ImageDraw.Draw(av, "RGBA")
+
+    # Real-time lip-synced mouth driven by RMS energy
+    my = ac + 8
+    mouth_open = max(0.0, min(1.0, (energy - 0.08) * 1.45))
+    if mouth_open < 0.14:
+        # Closed neutral speaking smile
+        ad.arc([(ac - 10, my - 5), (ac + 10, my + 5)], start=10, end=170, fill=(138, 62, 68, 255), width=3)
+    elif mouth_open < 0.45:
+        # Small open syllable
+        ad.ellipse([(ac - 8, my - 4), (ac + 8, my + 5)], fill=(120, 38, 48, 255), outline=(170, 72, 82, 255), width=2)
+    else:
+        # Wide open vowel
+        h_open = int(6 + 9 * mouth_open)
+        w_open = int(9 + 5 * mouth_open)
+        ad.ellipse([(ac - w_open, my - 4), (ac + w_open, my + h_open)], fill=(110, 32, 42, 255), outline=(180, 74, 86, 255), width=2)
+        ad.rectangle([(ac - w_open + 4, my - 2), (ac + w_open - 4, my + 1)], fill=(250, 248, 248, 230))
+
+    # Sleek cyan glowing studio headset mic
+    ad.arc([(ac - 38, ac - 44), (ac + 38, ac + 16)], start=190, end=350, fill=(*accent, 230), width=4)
+    ad.ellipse([(ac - 41, ac - 16), (ac - 31, ac - 2)], fill=(*accent, 255))
+    ad.line([(ac - 36, ac - 6), (ac - 16, ac + 12)], fill=(200, 220, 240, 235), width=3)
+    ad.ellipse([(ac - 19, ac + 9), (ac - 12, ac + 16)], fill=(*accent, 255))
+
+    mask = Image.new("L", (sz, sz), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, sz, sz), fill=255)
+    layer.paste(av, (cx - radius, cy - radius), mask)
+    canvas.alpha_composite(layer)
 
 
 def _draw_kinetic_caption(
@@ -845,9 +978,10 @@ def render_reel(
                 if outro_alpha < 0.25:
                     _draw_kinetic_caption(frame, active_seg, t, accent, font_cap, y_center=1520)
 
-                # Live RMS voiceover waveform pill
+                # Live RMS voiceover waveform pill & 2D lip-synced presenter avatar
                 if outro_alpha < 0.65:
-                    _draw_waveform_pill(frame, energy, t, accent, "VGT LIVE VOICE", font_small)
+                    _draw_waveform_pill(frame, energy, t, accent, "VG TECH LIVE", font_small)
+                    _draw_lipsync_avatar(frame, energy, t, accent)
 
             # Smooth outro transition with breathing concentric halo
             if outro_alpha > 0.0:
