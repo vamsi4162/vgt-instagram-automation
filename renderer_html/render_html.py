@@ -58,6 +58,8 @@ def render_html_reel(
     logo_img = Image.open(logo_path) if logo_path.exists() else None
     avatar_path = ROOT_DIR / "assets" / "avatar.jpg"
     avatar_img = Image.open(avatar_path) if avatar_path.exists() else None
+    avatar_open_path = ROOT_DIR / "assets" / "avatar_open.jpg"
+    avatar_open_img = Image.open(avatar_open_path) if avatar_open_path.exists() else None
 
     payload = {
         "handle": config["brand"].get("handle", "@vgtechnews"),
@@ -72,6 +74,7 @@ def render_html_reel(
         "heroDataUrl": _img_to_data_url(hero_img, "JPEG", 85),
         "logoDataUrl": _img_to_data_url(logo_img, "JPEG", 90),
         "avatarDataUrl": _img_to_data_url(avatar_img, "JPEG", 90),
+        "avatarOpenDataUrl": _img_to_data_url(avatar_open_img, "JPEG", 90),
         "segments": [
             {
                 "index": s.index,
