@@ -49,19 +49,86 @@ def _build_title(article: Article, script: ReelScript) -> str:
     return f"{base}{suffix}"
 
 
-def _build_description(article: Article, script: ReelScript, config: dict[str, Any]) -> str:
+def _build_youtube_hashtags(article: Article, script: ReelScript) -> tuple[list[str], list[str]]:
+    """Build YouTube Shorts-specific hashtags (stripping Instagram-only tags)."""
+    ig_only_substrings = (
+        "insta",
+        "reel",
+        "igdaily",
+        "iggrowth",
+        "explorepage",
+        "smallcreator",
+        "postmore",
+        "engagementboost",
+        "socialmediagrowth",
+        "contentcreators",
+    )
+    topic_tags: list[str] = []
+    seen: set[str] = set()
+    for raw in script.hashtags or []:
+        t = raw.strip()
+        if not t:
+            continue
+        low = t.lower().lstrip("#")
+        if any(bad in low for bad in ig_only_substrings):
+            continue
+        if low in seen:
+            continue
+        seen.add(low)
+        topic_tags.append(t if t.startswith("#") else f"#{t}")
+
+    yt_base = [
+        "#Shorts",
+        "#YouTubeShorts",
+        "#TechShorts",
+        "#AIShorts",
+        "#TechNews",
+        "#TrendingTech",
+        "#ViralShorts",
+    ]
+    cat_tag = "#" + "".join(w.capitalize() for w in article.category.replace("&", " ").split())
+    combined_desc: list[str] = []
+    desc_seen: set[str] = set()
+    for tag in ["#Shorts", cat_tag, *topic_tags[:5], "#TechShorts", "#AIShorts", "#TechNews"]:
+        low = tag.lower()
+        if len(tag) < 3 or low in desc_seen:
+            continue
+        desc_seen.add(low)
+        combined_desc.append(tag)
+        if len(combined_desc) >= 8:
+            break
+
+    api_tags: list[str] = []
+    api_seen: set[str] = set()
+    for tag in [*yt_base, cat_tag, *topic_tags]:
+        clean = tag.lstrip("#")
+        low = clean.lower()
+        if len(clean) < 2 or low in api_seen:
+            continue
+        api_seen.add(low)
+        api_tags.append(clean)
+        if len(api_tags) >= 15:
+            break
+    return combined_desc, api_tags
+
+
+def _build_description(
+    article: Article,
+    script: ReelScript,
+    config: dict[str, Any],
+    desc_hashtags: list[str],
+) -> str:
     handle = config.get("brand", {}).get("handle", "@vgtechnews")
-    tags = [t for t in (script.hashtags or []) if t.lower() != "#reels"]
-    if "#Shorts" not in tags and "#shorts" not in [t.lower() for t in tags]:
-        tags.insert(0, "#Shorts")
-    body = script.caption.strip()
+    # Strip any trailing Instagram hashtag block from the caption before reusing it on YouTube
+    caption_lines = [ln for ln in script.caption.strip().splitlines() if not ln.strip().startswith("#")]
+    body = "\n".join(caption_lines).strip()
     lines = [
         body,
         "",
         f"Source: {article.source} ({article.url})",
         f"Automated tech & AI brief by {handle}",
         "",
-        " ".join(tags[:15]),
+        " ".join(desc_hashtags),
     ]
     return "\n".join(lines)[:4900]
 
@@ -79,10 +146,8 @@ def publish_youtube_short(
 
     access_token = _get_access_token()
     title = _build_title(article, script)
-    description = _build_description(article, script, config)
-    clean_tags = [t.lstrip("#") for t in (script.hashtags or [])][:15]
-    if "Shorts" not in clean_tags:
-        clean_tags.insert(0, "Shorts")
+    desc_hashtags, clean_tags = _build_youtube_hashtags(article, script)
+    description = _build_description(article, script, config, desc_hashtags)
 
     metadata = {
         "snippet": {
