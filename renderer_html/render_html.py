@@ -1,0 +1,141 @@
+"""Render hybrid HTML/CSS/SVG + real-news-image vertical Reel via headless Chromium (Playwright)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import subprocess
+import time
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+from fetch_news import Article
+from make_reel import _fetch_article_image, _find_ffmpeg, _synthesize_voice_and_timings
+from script_writer import ReelScript
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "scene.html"
+
+
+def _img_to_data_url(img: Image.Image | None, fmt: str = "JPEG", quality: int = 86) -> str | None:
+    if img is None:
+        return None
+    buf = BytesIO()
+    rgb = img.convert("RGB")
+    rgb.save(buf, format=fmt, quality=quality)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    mime = "image/jpeg" if fmt == "JPEG" else "image/png"
+    return f"data:{mime};base64,{b64}"
+
+
+def render_html_reel(
+    article: Article,
+    script: ReelScript,
+    config: dict[str, Any],
+    out_dir: Path,
+) -> Path:
+    """Synthesize Kokoro audio, capture HTML/SVG scenes with Playwright, mux MP4 via ffmpeg."""
+    t0 = time.time()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ffmpeg_exe = _find_ffmpeg()
+    w = int(config["video"].get("width", 1080))
+    h = int(config["video"].get("height", 1920))
+    fps = int(config["video"].get("html_fps", 20))
+
+    master_wav, timed_segments, total_dur, _smooth_rms = _synthesize_voice_and_timings(
+        script=script,
+        config=config,
+        out_dir=out_dir,
+        ffmpeg_exe=ffmpeg_exe,
+        fps=fps,
+    )
+
+    hero_img = _fetch_article_image(article.image_url)
+    logo_path = ROOT_DIR / config["brand"].get("logo_path", "assets/logo.jpg")
+    logo_img = Image.open(logo_path) if logo_path.exists() else None
+
+    payload = {
+        "handle": config["brand"].get("handle", "@vgtechnews"),
+        "displayName": config["brand"].get("display_name", "VG Tech News"),
+        "tagline": config["brand"].get("tagline", "latest tech & AI briefs."),
+        "category": article.category.upper(),
+        "source": article.source,
+        "headline": script.headline or article.title,
+        "newsDate": script.published_date_ist,
+        "totalDuration": round(total_dur, 3),
+        "outroSeconds": float(config["video"].get("outro_seconds", 2.9)),
+        "heroDataUrl": _img_to_data_url(hero_img, "JPEG", 85),
+        "logoDataUrl": _img_to_data_url(logo_img, "JPEG", 90),
+        "segments": [
+            {
+                "index": s.index,
+                "label": s.label,
+                "text": s.text,
+                "start": round(s.start, 3),
+                "end": round(s.end, 3),
+                "words": [[w_txt, round(ws, 3), round(we, 3)] for (w_txt, ws, we) in s.words],
+            }
+            for s in timed_segments
+        ],
+    }
+
+    html_src = TEMPLATE_PATH.read_text(encoding="utf-8")
+    injected = f"<script>window.__REEL_DATA__ = {json.dumps(payload)};</script>\n"
+    html_out = out_dir / "reel_scene.html"
+    html_out.write_text(html_src.replace("<script>", injected + "<script>", 1), encoding="utf-8")
+
+    mp4_path = out_dir / "reel.mp4"
+    total_frames = max(1, int(round(total_dur * fps)))
+    print(f"[html] Capturing {total_frames} frames @ {fps}fps ({total_dur:.2f}s) with Playwright Chromium…")
+
+    from playwright.sync_api import sync_playwright  # type: ignore
+
+    cmd = [
+        ffmpeg_exe,
+        "-y",
+        "-f", "image2pipe",
+        "-vcodec", "mjpeg",
+        "-r", str(fps),
+        "-i", "-",
+        "-i", str(master_wav),
+        "-filter_complex", "[1:a]aresample=44100,loudnorm=I=-14:TP=-1.5:LRA=9[aout]",
+        "-map", "0:v:0",
+        "-map", "[aout]",
+        "-c:v", "libx264",
+        "-preset", "veryfast",
+        "-crf", "22",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-b:a", "192k",
+        "-shortest",
+        "-movflags", "+faststart",
+        str(mp4_path),
+    ]
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert proc.stdin is not None
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": w, "height": h})
+        page.goto(html_out.as_uri(), wait_until="load")
+        for fi in range(total_frames):
+            t = fi / float(fps)
+            page.evaluate(f"window.renderAt({t:.4f})")
+            frame_bytes = page.screenshot(type="jpeg", quality=88)
+            proc.stdin.write(frame_bytes)
+        browser.close()
+
+    proc.stdin.close()
+    stderr_out = proc.stderr.read().decode("utf-8", errors="replace") if proc.stderr else ""
+    rc = proc.wait()
+    if rc != 0:
+        raise RuntimeError(f"ffmpeg failed ({rc}): {stderr_out[-600:]}")
+
+    elapsed = time.time() - t0
+    size_mb = mp4_path.stat().st_size / (1024 * 1024)
+    print(f"[html] Rendered {mp4_path} ({size_mb:.2f} MB, {total_frames} frames) in {elapsed:.1f}s")
+    return mp4_path

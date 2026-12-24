@@ -160,7 +160,15 @@ def main() -> int:
     )
     (out_dir / "caption.txt").write_text(script.caption, encoding="utf-8")
 
-    mp4_path = render_reel(article, script, config, out_dir)
+    engine = config.get("video", {}).get("engine", "pillow")
+    if engine == "html":
+        if str(ROOT_DIR) not in sys.path:
+            sys.path.insert(0, str(ROOT_DIR))
+        from renderer_html.render_html import render_html_reel
+
+        mp4_path = render_html_reel(article, script, config, out_dir)
+    else:
+        mp4_path = render_reel(article, script, config, out_dir)
     print(f"[main] Reel ready: {mp4_path}")
 
     post_carousel = bool(config.get("instagram", {}).get("post_carousel", False))

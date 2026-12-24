@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #060914;
+    color: #f8fafc;
+    font-family: "Plus Jakarta Sans", "DejaVu Sans", "Liberation Sans", sans-serif;
+  }
+  .stage {
+    position: relative;
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: radial-gradient(circle at 20% 18%, rgba(34,211,238,0.16), transparent 45%),
+                radial-gradient(circle at 82% 28%, rgba(245,158,11,0.14), transparent 42%),
+                radial-gradient(circle at 50% 82%, rgba(99,102,241,0.18), transparent 48%),
+                linear-gradient(180deg, #060914 0%, #0b1124 55%, #070a14 100%);
+  }
+  /* Subtle floating bokeh orbs */
+  .orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(55px);
+    opacity: 0.45;
+  }
+  .orb-1 { width: 320px; height: 320px; background: #22d3ee; top: 140px; left: -60px; }
+  .orb-2 { width: 280px; height: 280px; background: #f59e0b; top: 340px; right: -40px; opacity: 0.28; }
+  .orb-3 { width: 360px; height: 360px; background: #6366f1; bottom: 260px; left: 260px; opacity: 0.30; }
+
+  .particle {
+    position: absolute;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.65);
+  }
+
+  /* Top minimal header */
+  .topbar {
+    position: absolute;
+    top: 72px;
+    left: 64px;
+    right: 64px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 20;
+  }
+  .handle {
+    font-size: 30px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #f8fafc;
+  }
+  .cat-pill {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #22d3ee;
+    padding: 10px 22px;
+    border-radius: 999px;
+    background: rgba(34,211,238,0.12);
+    border: 2px solid rgba(34,211,238,0.45);
+  }
+
+  /* Visual center stage */
+  .scene {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 190px 64px 440px 64px;
+    z-index: 10;
+  }
+
+  .hero-frame {
+    position: relative;
+    width: 940px;
+    height: 600px;
+    border-radius: 34px;
+    overflow: hidden;
+    border: 3px solid rgba(34,211,238,0.45);
+    box-shadow: 0 36px 90px rgba(0,0,0,0.65), 0 0 60px rgba(34,211,238,0.16);
+    background: #0f172a;
+  }
+  .hero-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform-origin: center center;
+  }
+  .hero-placeholder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+    padding: 48px;
+    text-align: center;
+  }
+  .hero-placeholder .big {
+    font-size: 64px;
+    font-weight: 800;
+    color: #22d3ee;
+    margin-bottom: 16px;
+  }
+  .hero-placeholder .sub {
+    font-size: 34px;
+    color: #cbd5e1;
+  }
+
+  .bubble-stack {
+    position: absolute;
+    top: -36px;
+    left: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    z-index: 15;
+  }
+  .bubble {
+    display: inline-block;
+    padding: 14px 26px;
+    border-radius: 22px;
+    font-size: 26px;
+    font-weight: 700;
+    color: #0b1124;
+    background: #f8fafc;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.38);
+  }
+  .bubble.accent {
+    background: #22d3ee;
+    color: #06101e;
+  }
+
+  .headline-hook {
+    margin-top: 46px;
+    font-size: 56px;
+    font-weight: 800;
+    line-height: 1.12;
+    letter-spacing: -0.025em;
+    text-align: center;
+    color: #f8fafc;
+    max-width: 920px;
+    text-shadow: 0 6px 28px rgba(0,0,0,0.65);
+  }
+
+  /* Motion graphics card scene */
+  .mg-card {
+    width: 920px;
+    padding: 54px;
+    border-radius: 36px;
+    background: rgba(15, 23, 42, 0.86);
+    border: 2px solid rgba(99, 102, 241, 0.48);
+    box-shadow: 0 32px 80px rgba(0,0,0,0.55);
+  }
+  .mg-eyebrow {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    color: #22d3ee;
+    margin-bottom: 24px;
+  }
+  .mg-text {
+    font-size: 46px;
+    font-weight: 700;
+    line-height: 1.28;
+    color: #f1f5f9;
+    margin-bottom: 42px;
+  }
+  .bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 20px;
+    height: 150px;
+    padding-top: 20px;
+    border-top: 2px solid rgba(148,163,184,0.22);
+  }
+  .bar-col {
+    flex: 1;
+    border-radius: 14px 14px 6px 6px;
+    background: linear-gradient(180deg, #22d3ee 0%, #6366f1 100%);
+  }
+
+  /* Selection-box 3-word caption zone */
+  .caption-zone {
+    position: absolute;
+    bottom: 230px;
+    left: 60px;
+    right: 60px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 20px;
+    z-index: 25;
+  }
+  .cap-word {
+    position: relative;
+    font-size: 62px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: rgba(162, 174, 194, 0.85);
+    padding: 6px 14px;
+    text-shadow: 0 4px 18px rgba(0,0,0,0.6);
+  }
+  .cap-word.active {
+    color: #ffffff;
+    background: rgba(34, 211, 238, 0.16);
+    border: 4px solid #22d3ee;
+    border-radius: 10px;
+  }
+  .cap-word.active::before,
+  .cap-word.active::after {
+    content: "";
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    border: 3px solid #22d3ee;
+  }
+  .cap-word.active::before { top: -9px; left: -9px; }
+  .cap-word.active::after { bottom: -9px; right: -9px; }
+
+  /* Outro */
+  .outro-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 30px;
+  }
+  .logo-ring {
+    width: 240px;
+    height: 240px;
+    border-radius: 50%;
+    padding: 8px;
+    background: linear-gradient(135deg, #22d3ee, #6366f1);
+    box-shadow: 0 0 70px rgba(34,211,238,0.45);
+  }
+  .logo-ring img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .outro-title { font-size: 62px; font-weight: 800; color: #f8fafc; }
+  .outro-sub { font-size: 32px; color: #cbd5e1; }
+  .date-pill {
+    font-size: 24px;
+    font-weight: 700;
+    color: #22d3ee;
+    padding: 12px 28px;
+    border-radius: 999px;
+    background: rgba(34,211,238,0.12);
+    border: 2px solid rgba(34,211,238,0.55);
+  }
+
+  /* Bottom progress bar */
+  .progress-track {
+    position: absolute;
+    bottom: 92px;
+    left: 64px;
+    right: 64px;
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(148,163,184,0.22);
+    overflow: hidden;
+    z-index: 30;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #22d3ee, #6366f1);
+  }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="orb orb-1" id="orb1"></div>
+  <div class="orb orb-2" id="orb2"></div>
+  <div class="orb orb-3" id="orb3"></div>
+  <div id="particles"></div>
+
+  <div class="topbar">
+    <div class="handle" id="handle">@vgtechnews</div>
+    <div class="cat-pill" id="catPill">AI &amp; MODELS</div>
+  </div>
+
+  <div class="scene" id="scene"></div>
+  <div class="caption-zone" id="captions"></div>
+
+  <div class="progress-track">
+    <div class="progress-fill" id="prog"></div>
+  </div>
+</div>
+
+<script>
+const DATA = window.__REEL_DATA__;
+document.getElementById("handle").textContent = DATA.handle;
+document.getElementById("catPill").textContent = DATA.category;
+
+// Deterministic floating dust particles
+const pContainer = document.getElementById("particles");
+const particles = [];
+for (let i = 0; i < 24; i++) {
+  const el = document.createElement("div");
+  el.className = "particle";
+  const size = 4 + (i % 4) * 3;
+  const x = (i * 97) % 1080;
+  const y = (i * 173) % 1920;
+  el.style.width = size + "px";
+  el.style.height = size + "px";
+  el.style.opacity = (0.18 + (i % 5) * 0.10).toFixed(2);
+  pContainer.appendChild(el);
+  particles.push({ el, x, y, speed: 10 + (i % 5) * 6 });
+}
+
+const easeOut = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+
+function buildHeroHTML(showBubbles, zoom, tiltDeg) {
+  const imgTag = DATA.heroDataUrl
+    ? `<img src="${DATA.heroDataUrl}" style="transform: scale(${zoom.toFixed(3)})" />`
+    : `<div class="hero-placeholder"><div class="big">${DATA.category}</div><div class="sub">${DATA.source}</div></div>`;
+  const bubbles = showBubbles ? `
+    <div class="bubble-stack">
+      <div class="bubble accent">${DATA.source.toUpperCase()}</div>
+      <div class="bubble">${DATA.category}</div>
+    </div>` : "";
+  return `
+    <div style="position:relative; transform: rotate(${tiltDeg.toFixed(2)}deg);">
+      ${bubbles}
+      <div class="hero-frame">${imgTag}</div>
+    </div>`;
+}
+
+window.renderAt = function(t) {
+  const total = DATA.totalDuration;
+  const pct = Math.max(0, Math.min(100, (t / total) * 100));
+  document.getElementById("prog").style.width = pct.toFixed(2) + "%";
+
+  // Subtle ambient drift
+  document.getElementById("orb1").style.transform = `translate(${Math.sin(t * 0.6) * 28}px, ${Math.cos(t * 0.4) * 22}px)`;
+  document.getElementById("orb2").style.transform = `translate(${Math.cos(t * 0.5) * 24}px, ${Math.sin(t * 0.7) * 26}px)`;
+  for (const p of particles) {
+    const py = (p.y - t * p.speed + 3840) % 1920;
+    p.el.style.left = p.x + "px";
+    p.el.style.top = py.toFixed(1) + "px";
+  }
+
+  const sceneEl = document.getElementById("scene");
+  const capEl = document.getElementById("captions");
+
+  // Outro
+  if (t >= total - DATA.outroSeconds) {
+    const age = easeOut((t - (total - DATA.outroSeconds)) / 0.45);
+    const logoHtml = DATA.logoDataUrl
+      ? `<div class="logo-ring" style="transform:scale(${0.85 + 0.15 * age})"><img src="${DATA.logoDataUrl}" /></div>`
+      : "";
+    sceneEl.innerHTML = `
+      <div class="outro-wrap" style="opacity:${age.toFixed(2)}">
+        ${logoHtml}
+        <div class="outro-title">${DATA.displayName}</div>
+        <div class="outro-sub">${DATA.tagline}</div>
+        <div class="date-pill">${DATA.newsDate}</div>
+      </div>`;
+    capEl.innerHTML = "";
+    return;
+  }
+
+  // Find active segment
+  let seg = DATA.segments[0];
+  for (const s of DATA.segments) {
+    if (t >= s.start) seg = s;
+  }
+  const segAge = Math.max(0, t - seg.start);
+  const enter = easeOut(segAge / 0.42);
+  const yShift = (1 - enter) * 42;
+
+  if (seg.index === 0) {
+    const zoom = 1.0 + Math.min(0.10, segAge * 0.025);
+    sceneEl.innerHTML = `
+      <div style="transform:translateY(${yShift.toFixed(1)}px); opacity:${enter.toFixed(2)}; display:flex; flex-direction:column; align-items:center;">
+        ${buildHeroHTML(true, zoom, -1.2)}
+        <div class="headline-hook">${DATA.headline}</div>
+      </div>`;
+  } else if (seg.index % 2 === 1) {
+    // Dynamic animated motion-graphics stat card
+    const b1 = Math.round(35 + 65 * easeOut((segAge - 0.05) / 0.55));
+    const b2 = Math.round(52 + 88 * easeOut((segAge - 0.12) / 0.55));
+    const b3 = Math.round(28 + 54 * easeOut((segAge - 0.18) / 0.55));
+    const b4 = Math.round(62 + 80 * easeOut((segAge - 0.25) / 0.55));
+    sceneEl.innerHTML = `
+      <div class="mg-card" style="transform:translateY(${yShift.toFixed(1)}px); opacity:${enter.toFixed(2)};">
+        <div class="mg-eyebrow">${seg.label}</div>
+        <div class="mg-text">${seg.text}</div>
+        <div class="bars">
+          <div class="bar-col" style="height:${b1}px"></div>
+          <div class="bar-col" style="height:${b2}px"></div>
+          <div class="bar-col" style="height:${b3}px"></div>
+          <div class="bar-col" style="height:${b4}px"></div>
+        </div>
+      </div>`;
+  } else {
+    // Alternate real live news photo scene with cinematic zoom
+    const zoom = 1.02 + Math.min(0.12, segAge * 0.022);
+    sceneEl.innerHTML = `
+      <div style="transform:translateY(${yShift.toFixed(1)}px); opacity:${enter.toFixed(2)}; display:flex; flex-direction:column; align-items:center;">
+        ${buildHeroHTML(false, zoom, 0.8)}
+        <div class="headline-hook" style="font-size:44px;">${seg.label}</div>
+      </div>`;
+  }
+
+  // 3-word Figma selection-box captions
+  const words = seg.words || [];
+  let activeIdx = 0;
+  for (let i = 0; i < words.length; i++) {
+    if (t >= words[i][1]) activeIdx = i;
+  }
+  const cStart = Math.floor(activeIdx / 3) * 3;
+  const chunk = words.slice(cStart, cStart + 3);
+  capEl.innerHTML = chunk.map((w, i) => {
+    const isActive = (cStart + i) === activeIdx;
+    return `<span class="cap-word${isActive ? ' active' : ''}">${w[0]}</span>`;
+  }).join("");
+};
+</script>
+</body>
+</html>
