@@ -254,23 +254,26 @@
     border: 2px solid rgba(34,211,238,0.55);
   }
 
-  /* Bottom progress bar */
-  .progress-track {
+  /* Bottom-right lip-synced SVG presenter avatar */
+  .avatar-wrap {
     position: absolute;
-    bottom: 92px;
-    left: 64px;
-    right: 64px;
-    height: 8px;
-    border-radius: 999px;
-    background: rgba(148,163,184,0.22);
-    overflow: hidden;
+    bottom: 68px;
+    right: 54px;
+    width: 176px;
+    height: 176px;
+    border-radius: 50%;
     z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
-  .progress-fill {
-    height: 100%;
-    width: 0%;
-    border-radius: 999px;
-    background: linear-gradient(90deg, #22d3ee, #6366f1);
+  .avatar-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 4px solid #22d3ee;
+    background: rgba(10, 16, 32, 0.92);
+    box-shadow: 0 0 36px rgba(34,211,238,0.45);
   }
 </style>
 </head>
@@ -288,10 +291,7 @@
 
   <div class="scene" id="scene"></div>
   <div class="caption-zone" id="captions"></div>
-
-  <div class="progress-track">
-    <div class="progress-fill" id="prog"></div>
-  </div>
+  <div class="avatar-wrap" id="avatarWrap"></div>
 </div>
 
 <script>
@@ -333,10 +333,9 @@ function buildHeroHTML(showBubbles, zoom, tiltDeg) {
     </div>`;
 }
 
-window.renderAt = function(t) {
+window.renderAt = function(t, energy) {
   const total = DATA.totalDuration;
-  const pct = Math.max(0, Math.min(100, (t / total) * 100));
-  document.getElementById("prog").style.width = pct.toFixed(2) + "%";
+  const e = Math.max(0, Math.min(1, energy || 0));
 
   // Subtle ambient drift
   document.getElementById("orb1").style.transform = `translate(${Math.sin(t * 0.6) * 28}px, ${Math.cos(t * 0.4) * 22}px)`;
@@ -364,6 +363,7 @@ window.renderAt = function(t) {
         <div class="date-pill">${DATA.newsDate}</div>
       </div>`;
     capEl.innerHTML = "";
+    document.getElementById("avatarWrap").innerHTML = "";
     return;
   }
 
@@ -424,6 +424,42 @@ window.renderAt = function(t) {
     const isActive = (cStart + i) === activeIdx;
     return `<span class="cap-word${isActive ? ' active' : ''}">${w[0]}</span>`;
   }).join("");
+
+  // Animated SVG speaking avatar in bottom-right corner synced to voice RMS energy
+  const bobY = Math.sin(t * 5.2) * (2 + 4 * e);
+  const ringScale = 1 + e * 0.08;
+  const blink = (t % 3.4) > 3.24 && (t % 3.4) < 3.36;
+  const mouthOpen = Math.max(0, Math.min(1, (e - 0.06) * 1.55));
+  const mouthSvg = mouthOpen < 0.14
+    ? `<path d="M76 105 Q90 113 104 105" stroke="#8a3e44" stroke-width="4" fill="none" stroke-linecap="round"/>`
+    : `<ellipse cx="90" cy="107" rx="${(9 + mouthOpen * 4).toFixed(1)}" ry="${(4 + mouthOpen * 9).toFixed(1)}" fill="#6e202a" stroke="#b44a56" stroke-width="2"/>`;
+  const eyesSvg = blink
+    ? `<line x1="72" y1="84" x2="84" y2="84" stroke="#181e30" stroke-width="4" stroke-linecap="round"/>
+       <line x1="96" y1="84" x2="108" y2="84" stroke="#181e30" stroke-width="4" stroke-linecap="round"/>`
+    : `<circle cx="78" cy="84" r="5" fill="#181e30"/><circle cx="76" cy="82" r="2" fill="#fff"/>
+       <circle cx="102" cy="84" r="5" fill="#181e30"/><circle cx="100" cy="82" r="2" fill="#fff"/>`;
+  document.getElementById("avatarWrap").innerHTML = `
+    <div class="avatar-ring" style="transform:scale(${ringScale.toFixed(3)})"></div>
+    <svg width="164" height="164" viewBox="0 0 180 180" style="position:relative; z-index:2; border-radius:50%; transform:translateY(${bobY.toFixed(1)}px);">
+      <defs><clipPath id="avClip"><circle cx="90" cy="90" r="82"/></clipPath></defs>
+      <g clip-path="url(#avClip)">
+        <rect width="180" height="180" fill="#0a1020"/>
+        <ellipse cx="90" cy="168" rx="64" ry="52" fill="#1c2644"/>
+        <polygon points="74,126 106,126 90,158" fill="#22d3ee"/>
+        <ellipse cx="90" cy="82" rx="46" ry="44" fill="#161c30"/>
+        <rect x="79" y="108" width="22" height="24" fill="#eec6ae"/>
+        <ellipse cx="90" cy="82" rx="34" ry="36" fill="#f6d0b8"/>
+        <path d="M52 76 Q90 36 128 76 L124 54 Q90 28 56 54 Z" fill="#1c233a"/>
+        ${eyesSvg}
+        <circle cx="68" cy="95" r="7" fill="rgba(244,143,143,0.42)"/>
+        <circle cx="112" cy="95" r="7" fill="rgba(244,143,143,0.42)"/>
+        ${mouthSvg}
+        <path d="M52 80 Q90 34 128 80" stroke="#22d3ee" stroke-width="5" fill="none"/>
+        <rect x="46" y="74" width="12" height="22" rx="6" fill="#22d3ee"/>
+        <line x1="54" y1="88" x2="76" y2="108" stroke="#cbd5e1" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="77" cy="109" r="5" fill="#22d3ee"/>
+      </g>
+    </svg>`;
 };
 </script>
 </body>

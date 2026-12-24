@@ -45,7 +45,7 @@ def render_html_reel(
     h = int(config["video"].get("height", 1920))
     fps = int(config["video"].get("html_fps", 20))
 
-    master_wav, timed_segments, total_dur, _smooth_rms = _build_timed_audio(
+    master_wav, timed_segments, total_dur, smooth_rms = _build_timed_audio(
         script=script,
         config=config,
         out_dir=out_dir,
@@ -124,7 +124,8 @@ def render_html_reel(
         page.goto(html_out.as_uri(), wait_until="load")
         for fi in range(total_frames):
             t = fi / float(fps)
-            page.evaluate(f"window.renderAt({t:.4f})")
+            energy = float(smooth_rms[fi]) if fi < len(smooth_rms) else 0.0
+            page.evaluate(f"window.renderAt({t:.4f}, {energy:.4f})")
             frame_bytes = page.screenshot(type="jpeg", quality=88)
             proc.stdin.write(frame_bytes)
         browser.close()
