@@ -87,7 +87,10 @@ jobs:
           ls -lh models fonts
 
       - name: Install Python dependencies
-        run: pip install -r requirements.txt
+        run: |
+          pip install -r requirements.txt
+          pip install playwright
+          python -m playwright install --with-deps chromium
 
       - name: Run Reel pipeline
         env:

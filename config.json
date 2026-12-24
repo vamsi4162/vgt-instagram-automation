@@ -14,12 +14,14 @@
     "gemini_model": "gemini-3.5-flash-lite"
   },
   "video": {
+    "engine": "html",
+    "html_fps": 20,
     "width": 1080,
     "height": 1920,
     "fps": 30,
     "tts_engine": "kokoro",
-    "kokoro_voice": "af_bella",
-    "kokoro_speed": 1.06,
+    "kokoro_voice": "af_heart",
+    "kokoro_speed": 0.98,
     "edge_voice": "en-US-AndrewNeural",
     "min_slide_seconds": 3.8,
     "outro_seconds": 2.9,
