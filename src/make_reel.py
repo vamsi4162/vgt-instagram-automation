@@ -675,7 +675,7 @@ def _draw_kinetic_caption(
     words = seg.words
     if not words:
         return
-    chunk_size = 4
+    chunk_size = 3
     active_idx = 0
     for idx, (_, ws, we) in enumerate(words):
         if t >= ws:
@@ -714,18 +714,23 @@ def _draw_kinetic_caption(
         ly = start_y + li * line_h
         for global_i, word_txt, ww in line:
             is_active = global_i == active_idx
-            # Pill backdrop behind active spoken word for instant viral Reel readability
+            # Figma/creator-style selection box around active spoken word (muted grey inactive)
             if is_active:
+                bx0, by0, bx1, by1 = x - 12, ly - 4, x + ww + 12, ly + 62
                 d.rounded_rectangle(
-                    [(x - 12, ly - 4), (x + ww + 12, ly + 62)],
-                    radius=16,
-                    fill=(*accent, 235),
+                    [(bx0, by0), (bx1, by1)],
+                    radius=6,
+                    fill=(*accent, 28),
+                    outline=(*accent, 235),
+                    width=3,
                 )
-                d.text((x, ly), word_txt, font=font_cap, fill=(6, 10, 20, 255))
+                for cx_dot, cy_dot in ((bx0, by0), (bx1, by0), (bx0, by1), (bx1, by1)):
+                    d.ellipse([(cx_dot - 5, cy_dot - 5), (cx_dot + 5, cy_dot + 5)], fill=(255, 255, 255, 255), outline=(*accent, 255), width=2)
+                d.text((x + 2, ly + 3), word_txt, font=font_cap, fill=(0, 0, 0, 160))
+                d.text((x, ly), word_txt, font=font_cap, fill=(255, 255, 255, 255))
             else:
-                # Crisp dark drop shadow behind inactive words
-                d.text((x + 3, ly + 4), word_txt, font=font_cap, fill=(0, 0, 0, 190))
-                d.text((x, ly), word_txt, font=font_cap, fill=(255, 255, 255, 248))
+                d.text((x + 2, ly + 3), word_txt, font=font_cap, fill=(0, 0, 0, 165))
+                d.text((x, ly), word_txt, font=font_cap, fill=(162, 174, 194, 225))
             x += ww + space_w
 
 
@@ -874,7 +879,7 @@ def render_reel(
         "-i",
         str(master_wav),
         "-filter_complex",
-        "[1:a]aresample=44100,loudnorm=I=-16:TP=-1.5:LRA=11[aout]",
+        "[1:a]aresample=44100,loudnorm=I=-14:TP=-1.5:LRA=9[aout]",
         "-map",
         "0:v",
         "-map",
