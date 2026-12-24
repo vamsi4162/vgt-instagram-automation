@@ -194,9 +194,9 @@
   /* Clean bold outlined captions (no selection box/tab) */
   .caption-zone {
     position: absolute;
-    bottom: 230px;
-    left: 60px;
-    right: 60px;
+    bottom: 295px;
+    left: 56px;
+    right: 56px;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -254,13 +254,13 @@
     border: 2px solid rgba(34,211,238,0.55);
   }
 
-  /* Bottom-right lip-synced SVG presenter avatar */
+  /* Bottom-right lip-synced presenter avatar (sized larger, clear of captions) */
   .avatar-wrap {
     position: absolute;
-    bottom: 68px;
-    right: 54px;
-    width: 176px;
-    height: 176px;
+    bottom: 52px;
+    right: 44px;
+    width: 220px;
+    height: 220px;
     border-radius: 50%;
     z-index: 30;
     display: flex;
@@ -432,7 +432,7 @@ window.renderAt = function(t, energy) {
   if (DATA.avatarDataUrl) {
     document.getElementById("avatarWrap").innerHTML = `
       <div class="avatar-ring" style="transform:scale(${ringScale.toFixed(3)})"></div>
-      <div style="position:relative; z-index:2; width:162px; height:162px; border-radius:50%; overflow:hidden; transform:translateY(${bobY.toFixed(1)}px) scale(${imgScale.toFixed(3)});">
+      <div style="position:relative; z-index:2; width:206px; height:206px; border-radius:50%; overflow:hidden; transform:translateY(${bobY.toFixed(1)}px) scale(${imgScale.toFixed(3)});">
         <img src="${DATA.avatarDataUrl}" style="width:100%; height:100%; object-fit:cover; object-position:center 22%;" />
       </div>`;
   }
