@@ -208,5 +208,13 @@
     "category": "AI & MODELS",
     "posted_at": "2026-12-24T18:55:33.044147+00:00",
     "media_id": "18113098975953835"
+  },
+  {
+    "url": "https://github.com/openai/codex/issues/70477",
+    "title": "OpenAI Codex now refuses to compose original music via MIDI, notation, and code",
+    "source": "Hacker News",
+    "category": "AI & MODELS",
+    "posted_at": "2026-12-24T21:25:23.101282+00:00",
+    "media_id": "18000987932868187"
   }
 ]
