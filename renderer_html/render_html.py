@@ -13,7 +13,7 @@ from typing import Any
 from PIL import Image
 
 from fetch_news import Article
-from make_reel import _fetch_article_image, _find_ffmpeg, _synthesize_voice_and_timings
+from make_reel import _build_timed_audio, _fetch_article_image, _find_ffmpeg
 from script_writer import ReelScript
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -45,7 +45,7 @@ def render_html_reel(
     h = int(config["video"].get("height", 1920))
     fps = int(config["video"].get("html_fps", 20))
 
-    master_wav, timed_segments, total_dur, _smooth_rms = _synthesize_voice_and_timings(
+    master_wav, timed_segments, total_dur, _smooth_rms = _build_timed_audio(
         script=script,
         config=config,
         out_dir=out_dir,
