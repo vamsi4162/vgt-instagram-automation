@@ -67,7 +67,48 @@ def main() -> int:
 
     custom_script = os.getenv("CUSTOM_SCRIPT", "").strip()
     custom_title = os.getenv("CUSTOM_TITLE", "").strip()
-    if custom_script:
+    if custom_title and not custom_script:
+        # Topic/headline-only mode: search Google News RSS for fresh context, then let Gemini write the full script
+        import urllib.parse
+        import feedparser
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        query = urllib.parse.quote(custom_title[:120])
+        search_url = f"https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
+        summary_parts = [custom_title]
+        src_name = config.get("brand", {}).get("display_name", "VG Tech News")
+        art_url = search_url
+        try:
+            feed = feedparser.parse(search_url)
+            for entry in (feed.entries or [])[:3]:
+                etitle = str(entry.get("title", "")).strip()
+                esumm = str(entry.get("summary", "")).strip()
+                if etitle:
+                    summary_parts.append(etitle)
+                if esumm and len(esumm) > 40:
+                    summary_parts.append(esumm[:400])
+                if entry.get("link") and art_url == search_url:
+                    art_url = str(entry["link"])
+                if entry.get("source") and isinstance(entry["source"], dict) and entry["source"].get("title"):
+                    src_name = str(entry["source"]["title"])
+        except Exception as exc:
+            print(f"[main] Google News search skipped ({exc}); using topic directly for Gemini.")
+
+        article = Article(
+            title=custom_title[:140],
+            url=art_url,
+            source=src_name,
+            category="AI & MODELS",
+            published_iso=now_iso,
+            age_hours=0.0,
+            summary=" ".join(summary_parts)[:2400],
+            image_url=None,
+            region="GLOBAL",
+            score=100.0,
+        )
+        print(f"[main] Topic-only mode: searching & expanding via Gemini for '{custom_title[:80]}'")
+        script = build_reel_script(article, config)
+    elif custom_script:
         import re
         from script_writer import ReelScript, format_news_date_ist
 

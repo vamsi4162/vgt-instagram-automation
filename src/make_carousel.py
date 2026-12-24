@@ -402,7 +402,7 @@ def _render_outro_slide(
         draw.text(((CAROUSEL_WIDTH - tw) // 2, qy), line, font=q_font, fill=(248, 250, 252, 255))
         qy += int(getattr(q_font, "size", 34) * 1.25)
 
-    follow_text = f"Save & share  •  Follow {handle} for updates every 2 hrs"
+    follow_text = f"Save & share  •  Follow {handle} for latest tech & AI briefs"
     f_font = _load_font(25, "medium")
     fb = draw.textbbox((0, 0), follow_text, font=f_font)
     draw.text(
