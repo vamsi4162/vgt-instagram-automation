@@ -383,33 +383,64 @@ window.renderAt = function(t, energy) {
         ${buildHeroHTML(true, zoom, -1.2)}
         <div class="headline-hook">${DATA.headline}</div>
       </div>`;
-  } else if (seg.index % 2 === 1) {
-    // Continuously animated motion-graphics card (floating + live pulsing bars)
-    const floatY = yShift + Math.sin(t * 2.1) * 14;
-    const tilt = Math.sin(t * 1.1) * 1.6;
-    const b1 = Math.round(45 + 55 * (0.5 + 0.5 * Math.sin(t * 4.2 + 0.0)));
-    const b2 = Math.round(55 + 80 * (0.5 + 0.5 * Math.sin(t * 4.8 + 1.3)));
-    const b3 = Math.round(40 + 60 * (0.5 + 0.5 * Math.sin(t * 3.9 + 2.4)));
-    const b4 = Math.round(60 + 78 * (0.5 + 0.5 * Math.sin(t * 5.1 + 3.6)));
-    sceneEl.innerHTML = `
-      <div class="mg-card" style="transform:translateY(${floatY.toFixed(1)}px) rotate(${tilt.toFixed(2)}deg); opacity:${enter.toFixed(2)};">
-        <div class="mg-eyebrow">${seg.label}</div>
-        <div class="mg-text">${seg.text}</div>
-        <div class="bars">
-          <div class="bar-col" style="height:${b1}px"></div>
-          <div class="bar-col" style="height:${b2}px"></div>
-          <div class="bar-col" style="height:${b3}px"></div>
-          <div class="bar-col" style="height:${b4}px"></div>
-        </div>
-      </div>`;
   } else {
-    // Alternate real live news photo scene with cinematic zoom
-    const zoom = 1.02 + Math.min(0.12, segAge * 0.022);
-    sceneEl.innerHTML = `
-      <div style="transform:translateY(${yShift.toFixed(1)}px); opacity:${enter.toFixed(2)}; display:flex; flex-direction:column; align-items:center;">
-        ${buildHeroHTML(false, zoom, 0.8)}
-        <div class="headline-hook" style="font-size:44px;">${seg.label}</div>
-      </div>`;
+    // Rotate through 4 distinct visual layouts so consecutive slides never look identical
+    const variant = (seg.index - 1) % 4;
+    const floatY = yShift + Math.sin(t * 2.1) * 12;
+    const tilt = Math.sin(t * 1.1) * 1.4;
+
+    if (variant === 0) {
+      // Layout B: Animated stat/equalizer card
+      const b1 = Math.round(45 + 55 * (0.5 + 0.5 * Math.sin(t * 4.2 + 0.0)));
+      const b2 = Math.round(55 + 80 * (0.5 + 0.5 * Math.sin(t * 4.8 + 1.3)));
+      const b3 = Math.round(40 + 60 * (0.5 + 0.5 * Math.sin(t * 3.9 + 2.4)));
+      const b4 = Math.round(60 + 78 * (0.5 + 0.5 * Math.sin(t * 5.1 + 3.6)));
+      sceneEl.innerHTML = `
+        <div class="mg-card" style="transform:translateY(${floatY.toFixed(1)}px) rotate(${tilt.toFixed(2)}deg); opacity:${enter.toFixed(2)};">
+          <div class="mg-eyebrow">${seg.label}</div>
+          <div class="mg-text">${seg.text}</div>
+          <div class="bars">
+            <div class="bar-col" style="height:${b1}px"></div>
+            <div class="bar-col" style="height:${b2}px"></div>
+            <div class="bar-col" style="height:${b3}px"></div>
+            <div class="bar-col" style="height:${b4}px"></div>
+          </div>
+        </div>`;
+    } else if (variant === 1) {
+      // Layout C: Dynamic news photo pan with floating takeaway pill
+      const zoom = 1.04 + Math.min(0.14, segAge * 0.024);
+      const panTilt = 1.0 - Math.sin(t * 0.9) * 1.2;
+      sceneEl.innerHTML = `
+        <div style="transform:translateY(${yShift.toFixed(1)}px); opacity:${enter.toFixed(2)}; display:flex; flex-direction:column; align-items:center; gap:30px;">
+          <div class="cat-pill" style="font-size:24px; padding:12px 28px;">${seg.label}</div>
+          ${buildHeroHTML(false, zoom, panTilt)}
+          <div class="headline-hook" style="font-size:38px; margin-top:8px; max-width:900px;">${seg.text.slice(0, 120)}${seg.text.length > 120 ? "…" : ""}</div>
+        </div>`;
+    } else if (variant === 2) {
+      // Layout D: Floating chat-bubble stack (inspired by creator reels)
+      const parts = seg.text.split(/(?<=[.!?])\s+/).filter(Boolean);
+      const line1 = parts[0] || seg.text;
+      const line2 = parts.slice(1).join(" ") || DATA.category;
+      const pop1 = easeOut(segAge / 0.35);
+      const pop2 = easeOut((segAge - 0.18) / 0.35);
+      sceneEl.innerHTML = `
+        <div style="width:900px; display:flex; flex-direction:column; gap:26px; transform:translateY(${floatY.toFixed(1)}px);">
+          <div class="mg-eyebrow" style="text-align:center; margin-bottom:4px;">${seg.label}</div>
+          <div class="bubble accent" style="align-self:flex-start; max-width:86%; font-size:36px; line-height:1.28; padding:26px 34px; border-radius:28px 28px 28px 8px; opacity:${pop1.toFixed(2)}; transform:translateX(${((1-pop1)*-36).toFixed(1)}px);">${line1}</div>
+          <div class="bubble" style="align-self:flex-end; max-width:82%; font-size:32px; line-height:1.28; padding:24px 32px; border-radius:28px 28px 8px 28px; opacity:${pop2.toFixed(2)}; transform:translateX(${((1-pop2)*36).toFixed(1)}px);">${line2}</div>
+        </div>`;
+    } else {
+      // Layout E: Spotlight accent card with animated horizontal meter
+      const meterPct = Math.round(32 + 62 * (0.5 + 0.5 * Math.sin(t * 1.9)));
+      sceneEl.innerHTML = `
+        <div class="mg-card" style="border-left:10px solid #facc15; background:rgba(12,19,38,0.92); transform:translateY(${floatY.toFixed(1)}px) rotate(${(-tilt).toFixed(2)}deg); opacity:${enter.toFixed(2)};">
+          <div class="mg-eyebrow" style="color:#facc15;">${seg.label}</div>
+          <div class="mg-text" style="font-size:42px;">${seg.text}</div>
+          <div style="width:100%; height:14px; border-radius:999px; background:rgba(148,163,184,0.2); overflow:hidden;">
+            <div style="width:${meterPct}%; height:100%; border-radius:999px; background:linear-gradient(90deg,#facc15,#22d3ee);"></div>
+          </div>
+        </div>`;
+    }
   }
 
   // 3-word Figma selection-box captions

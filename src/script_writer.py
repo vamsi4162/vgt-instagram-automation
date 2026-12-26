@@ -228,7 +228,7 @@ def _try_gemini_script(
         "- End with ONE specific interactive question about this exact story + quick follow CTA.\n"
         "- No emojis or hashtags inside \"segments\".\n\n"
         "Return ONLY valid JSON with keys:\n"
-        '- "headline": punchy scroll-stopping headline (max 76 chars)\n'
+        '- "headline": ultra-catchy, curiosity-driven scroll-stopping title for IG Reels & YT Shorts (5–9 punchy words, max 60 chars, bold impact angle like "OpenAI Just Shocked Everyone With This" or "Why Engineers Are Leaving Big Tech Now" — NO dry press-release phrasing)\n'
         '- "segments": array of 5 to 6 complete spoken segments (15–24 words each):\n'
         "  - 0: Hook — what happened, who is involved, and why it's big\n"
         "  - 1: Core details — exact announcement, numbers, model/product specs, or headcount impact\n"

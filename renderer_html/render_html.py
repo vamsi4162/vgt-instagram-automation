@@ -133,6 +133,8 @@ def render_html_reel(
             energy = float(smooth_rms[fi]) if fi < len(smooth_rms) else 0.0
             page.evaluate(f"window.renderAt({t:.4f}, {energy:.4f})")
             frame_bytes = page.screenshot(type="jpeg", quality=88)
+            if fi == min(total_frames - 1, int(fps * 0.6)):
+                (out_dir / "thumb.jpg").write_bytes(frame_bytes)
             proc.stdin.write(frame_bytes)
         browser.close()
 
