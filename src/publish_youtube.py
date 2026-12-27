@@ -65,7 +65,8 @@ def _build_youtube_hashtags(article: Article, script: ReelScript) -> tuple[list[
     )
     topic_tags: list[str] = []
     seen: set[str] = set()
-    for raw in script.hashtags or []:
+    source_tags = list(script.yt_hashtags) if getattr(script, "yt_hashtags", None) else list(script.hashtags or [])
+    for raw in source_tags:
         t = raw.strip()
         if not t:
             continue

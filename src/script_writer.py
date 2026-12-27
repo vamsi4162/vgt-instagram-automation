@@ -49,6 +49,10 @@ class ReelScript:
     caption: str
     hashtags: list[str]
     published_date_ist: str
+    yt_hashtags: list[str] | None = None
+    theme: str = "cyber"
+    music_mood: str = "tech"
+    tts_segments: list[str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -229,7 +233,8 @@ def _try_gemini_script(
         "- No emojis or hashtags inside \"segments\".\n\n"
         "Return ONLY valid JSON with keys:\n"
         '- "headline": ultra-catchy, curiosity-driven scroll-stopping title for IG Reels & YT Shorts (5–9 punchy words, max 60 chars, bold impact angle like "OpenAI Just Shocked Everyone With This" or "Why Engineers Are Leaving Big Tech Now" — NO dry press-release phrasing)\n'
-        '- "segments": array of 5 to 6 complete spoken segments (15–24 words each):\n'
+        '- "segments": array of 5 to 6 complete display segments for ON-SCREEN CAPTIONS (15–24 words each; may use symbols like $, %, ₹, and acronyms like AI, GPU, API, MIMO)\n'
+        '- "tts_segments": array of the EXACT same length as "segments", rewritten strictly for TEXT-TO-SPEECH voiceover: ZERO special characters or symbols (NO $, ₹, %, +, &, /), spell out ALL numbers/currencies in natural spoken order (e.g. "$14.5M" -> "fourteen point five million dollars", "₹135 Cr" -> "one hundred thirty five crore rupees", "40%" -> "forty percent"), and expand technical abbreviations clearly so TTS reads them naturally (e.g. "MIMO" -> "my-mo", "vs" -> "versus", "CEO" -> "C E O" or "chief executive").\n'
         "  - 0: Hook — what happened, who is involved, and why it's big\n"
         "  - 1: Core details — exact announcement, numbers, model/product specs, or headcount impact\n"
         "  - 2: Deeper context — how it works, benchmark/competitor comparison, or rollout timeline\n"
@@ -237,7 +242,10 @@ def _try_gemini_script(
         f'  - 4 (or 5): Specific comment question about this story + "Follow {display_name} for more."\n'
         '- "fact_labels": array of 2–4 word uppercase tags matching each segment (e.g., "BREAKING", "THE NUMBERS", "HOW IT WORKS", "THE IMPACT", "YOUR TAKE?")\n'
         '- "caption": complete, well-formatted Instagram caption (450–700 chars, full summary with zero mid-sentence "..." cutoffs, interactive question, source credit, and news date)\n'
-        '- "hashtags": array of 16–22 high-reach hashtags starting with # (mix Reels discovery tags like #Reels #InstagramReels #TechReels #ExplorePage #ViralReels with broad AI/tech tags and exact company/model/region/topic tags; no duplicates)\n'
+        '- "hashtags": array of 16–22 high-reach Instagram Reels hashtags starting with # (mix Reels discovery tags like #Reels #InstagramReels #TechReels #ExplorePage #ViralReels with broad AI/tech tags and exact company/model/region/topic tags; no duplicates)\n'
+        '- "yt_hashtags": array of 8–12 high-reach YouTube Shorts hashtags starting with # (NO Instagram/Reels tags; start with #Shorts #YouTubeShorts #TechShorts #AIShorts plus popular trending topic/company/region tags; no duplicates)\n'
+        '- "theme": pick the single best visual color theme matching the story mood — one of: "cyber" (AI/models/software), "crimson" (layoffs/alerts/security/drama), "emerald" (funding/startups/India tech/growth), "amber" (hardware/chips/robotics/China tech), "violet" (benchmarks/science/future tech)\n'
+        '- "music_mood": pick the matching background music mood — one of: "tech", "tense", "upbeat", "cinematic", "chill"\n'
     )
     try:
         resp = requests.post(
@@ -261,6 +269,13 @@ def _try_gemini_script(
         ]
         if len(segments) < 3:
             return None
+        raw_tts_segs = parsed.get("tts_segments", [])
+        tts_segments: list[str] | None = None
+        if isinstance(raw_tts_segs, list) and len(raw_tts_segs) == len(segments):
+            tts_segments = [
+                _sanitize_for_tts(str(s), handle=handle, display_name=display_name)
+                for s in raw_tts_segs
+            ][:6]
         labels = [str(l).strip().upper()[:26] for l in parsed.get("fact_labels", [])]
         while len(labels) < len(segments):
             labels.append("KEY DETAIL" if len(labels) < len(segments) - 1 else "YOUR TAKE?")
@@ -271,10 +286,22 @@ def _try_gemini_script(
             _build_hashtags(article, config),
             brand_tag,
         )
+        ai_yt_tags = parsed.get("yt_hashtags", [])
+        yt_hashtags = _dedupe_hashtags(
+            [str(h) for h in ai_yt_tags],
+            ["#Shorts", "#YouTubeShorts", "#TechShorts", "#AIShorts", "#TechNews"],
+            brand_tag,
+        ) if isinstance(ai_yt_tags, list) and ai_yt_tags else None
         base_caption = str(parsed.get("caption", "")).strip()
         if article.url and article.url not in base_caption:
             base_caption = f"{base_caption}\n\n🔗 {article.url}"
         caption = f"{base_caption}\n\n{' '.join(hashtags)}".strip()
+
+        raw_theme = str(parsed.get("theme", "cyber")).strip().lower()
+        theme = raw_theme if raw_theme in ("cyber", "crimson", "emerald", "amber", "violet") else "cyber"
+        theme_to_mood = {"cyber": "tech", "crimson": "tense", "emerald": "upbeat", "amber": "cinematic", "violet": "chill"}
+        raw_mood = str(parsed.get("music_mood", "")).strip().lower()
+        music_mood = raw_mood if raw_mood in ("tech", "tense", "upbeat", "cinematic", "chill") else theme_to_mood.get(theme, "tech")
 
         return ReelScript(
             headline=_truncate(str(parsed.get("headline", article.title)), 82),
@@ -284,6 +311,10 @@ def _try_gemini_script(
             caption=caption[:2200],
             hashtags=hashtags,
             published_date_ist=published_date_ist,
+            yt_hashtags=yt_hashtags,
+            theme=theme,
+            music_mood=music_mood,
+            tts_segments=tts_segments,
         )
     except (requests.RequestException, KeyError, IndexError, json.JSONDecodeError) as exc:
         print(f"[script] Gemini fallback triggered ({exc}).")

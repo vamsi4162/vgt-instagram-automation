@@ -299,6 +299,40 @@ const DATA = window.__REEL_DATA__;
 document.getElementById("handle").textContent = DATA.handle;
 document.getElementById("catPill").textContent = DATA.category;
 
+// Apply dynamic Gemini-selected theme palette
+const THEMES = {
+  cyber:   { bg: "#060914", bg2: "#0b1124", accent: "#22d3ee", secondary: "#6366f1", orb2: "#f59e0b", cap: "#facc15" },
+  crimson: { bg: "#0d0609", bg2: "#1d0c14", accent: "#fb7185", secondary: "#f59e0b", orb2: "#ef4444", cap: "#fde047" },
+  emerald: { bg: "#05100d", bg2: "#0a201a", accent: "#34d399", secondary: "#22d3ee", orb2: "#10b981", cap: "#6ee7b7" },
+  amber:   { bg: "#0e0a06", bg2: "#21160a", accent: "#f59e0b", secondary: "#fb923c", orb2: "#eab308", cap: "#fde047" },
+  violet:  { bg: "#090612", bg2: "#170e2e", accent: "#a78bfa", secondary: "#e879f9", orb2: "#6366f1", cap: "#fde047" },
+};
+const TH = THEMES[DATA.theme] || THEMES.cyber;
+document.getElementById("stage").style.background =
+  `radial-gradient(circle at 20% 18%, ${TH.accent}28, transparent 45%), ` +
+  `radial-gradient(circle at 82% 28%, ${TH.orb2}24, transparent 42%), ` +
+  `radial-gradient(circle at 50% 82%, ${TH.secondary}2d, transparent 48%), ` +
+  `linear-gradient(180deg, ${TH.bg} 0%, ${TH.bg2} 55%, ${TH.bg} 100%)`;
+document.getElementById("orb1").style.background = TH.accent;
+document.getElementById("orb2").style.background = TH.orb2;
+document.getElementById("orb3").style.background = TH.secondary;
+const catEl = document.getElementById("catPill");
+catEl.style.color = TH.accent;
+catEl.style.background = `${TH.accent}20`;
+catEl.style.borderColor = `${TH.accent}73`;
+const styleOverride = document.createElement("style");
+styleOverride.textContent = `
+  .cap-word.active { color: ${TH.cap} !important; text-shadow: 0 6px 26px ${TH.cap}55, 0 6px 18px rgba(0,0,0,0.95) !important; }
+  .mg-eyebrow { color: ${TH.accent} !important; }
+  .bubble.accent { background: ${TH.accent} !important; }
+  .bar-col { background: linear-gradient(180deg, ${TH.accent} 0%, ${TH.secondary} 100%) !important; }
+  .avatar-ring { border-color: ${TH.accent} !important; box-shadow: 0 0 36px ${TH.accent}73 !important; }
+  .hero-frame { border-color: ${TH.accent}73 !important; box-shadow: 0 36px 90px rgba(0,0,0,0.65), 0 0 60px ${TH.accent}29 !important; }
+  .date-pill { color: ${TH.accent} !important; border-color: ${TH.accent}88 !important; background: ${TH.accent}20 !important; }
+  .logo-ring { background: linear-gradient(135deg, ${TH.accent}, ${TH.secondary}) !important; }
+`;
+document.head.appendChild(styleOverride);
+
 // Deterministic floating dust particles
 const pContainer = document.getElementById("particles");
 const particles = [];

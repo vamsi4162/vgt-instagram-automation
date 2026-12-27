@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import subprocess
 import time
+import urllib.parse
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+import requests
 from PIL import Image
 
 from fetch_news import Article
@@ -18,6 +21,111 @@ from script_writer import ReelScript
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "scene.html"
+
+
+def _build_visual_prompts_with_gemini(
+    article: Article,
+    script: ReelScript,
+    target_segments: list[Any],
+    config: dict[str, Any],
+) -> list[str]:
+    """Ask Gemini for hyper-specific, concrete visual prompts matching each segment."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or not target_segments:
+        return []
+
+    model = os.getenv("GEMINI_MODEL", "").strip() or config.get("ai", {}).get(
+        "gemini_model", "gemini-3.5-flash-lite"
+    )
+    endpoint = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={api_key}"
+    )
+    segs_block = "\n".join(
+        f"{i}: [{s.label}] {s.text}" for i, s in enumerate(target_segments)
+    )
+    prompt = (
+        "You are a photo editor for a top global tech newsroom (like The Verge / Bloomberg / TechCrunch).\n"
+        "Write one highly relevant, photorealistic image-generation prompt for EACH news segment below.\n"
+        f"Main Story Headline: {script.headline or article.title}\n"
+        f"Category: {article.category} | Region: {article.region} | Source: {article.source}\n\n"
+        f"Segments:\n{segs_block}\n\n"
+        "Strict quality & relevance guardrails:\n"
+        "- EVERY image must clearly depict the exact industry, product, object, or real-world situation in THAT segment.\n"
+        "- Vary camera angles across the 4 shots like a real documentary: (1) tight close-up of the key object/device, (2) over-the-shoulder workspace shot, (3) wide environmental/office/city shot, (4) expressive candid human/impact shot.\n"
+        "- Match the story's real region & setting accurately (e.g. India, China, US, Europe).\n"
+        "- NO generic sci-fi clichés (no glowing blue brains, floating holograms, matrix code rain, or cyberpunk robots unless the story is literally about robots).\n"
+        "- NO text, NO words, NO numbers, NO letters, NO fake logos, NO watermarks, NO distorted hands or extra fingers.\n"
+        "- Keep each prompt 20 to 32 concise, concrete visual words describing only what the camera sees.\n"
+        'Return ONLY valid JSON: {"prompts": ["prompt 0", "prompt 1", ...]}'
+    )
+    try:
+        resp = requests.post(
+            endpoint,
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json"},
+            },
+            timeout=20,
+        )
+        if resp.status_code == 200:
+            raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(raw)
+            prompts = parsed.get("prompts", [])
+            if isinstance(prompts, list) and len(prompts) == len(target_segments):
+                return [str(p).strip() for p in prompts]
+    except Exception as exc:
+        print(f"[html] Gemini visual prompt generation skipped ({exc}); using fallback.")
+    return []
+
+
+def _fetch_ai_scene_image(prompt: str, seed: int, save_path: Path | None = None) -> str | None:
+    """Generate a custom scene image via Cloudflare Workers AI (FLUX.1-schnell), falling back to Pollinations."""
+    cf_account = os.getenv("CF_ACCOUNT_ID", "").strip()
+    cf_token = os.getenv("CF_API_TOKEN", "").strip()
+    if cf_account and cf_token:
+        cf_url = f"https://api.cloudflare.com/client/v4/accounts/{cf_account}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+        try:
+            resp = requests.post(
+                cf_url,
+                headers={
+                    "Authorization": f"Bearer {cf_token}",
+                    "Content-Type": "application/json",
+                },
+                json={"prompt": prompt[:500], "steps": 4},
+                timeout=45,
+            )
+            if resp.status_code == 200:
+                body = resp.json()
+                b64_img = (body.get("result") or {}).get("image")
+                if b64_img:
+                    raw_bytes = base64.b64decode(b64_img)
+                    img = Image.open(BytesIO(raw_bytes)).convert("RGB")
+                    if save_path is not None:
+                        img.save(save_path, format="JPEG", quality=88)
+                    print(f"[html] Generated FLUX image via Cloudflare Workers AI (seed={seed})")
+                    return _img_to_data_url(img, "JPEG", 84)
+            print(f"[html] Cloudflare Workers AI HTTP {resp.status_code} (seed={seed}): {resp.text[:160]}")
+        except Exception as exc:
+            print(f"[html] Cloudflare Workers AI error (seed={seed}): {exc}")
+
+    # Fallback: Pollinations.ai (no API key)
+    encoded = urllib.parse.quote(prompt[:320])
+    url = (
+        f"https://image.pollinations.ai/prompt/{encoded}"
+        f"?width=940&height=600&model=flux&nologo=true&seed={seed}"
+    )
+    try:
+        resp = requests.get(url, timeout=35, headers={"User-Agent": "VGTechNewsBot/1.0"})
+        if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("image/"):
+            img = Image.open(BytesIO(resp.content)).convert("RGB")
+            if save_path is not None:
+                img.save(save_path, format="JPEG", quality=88)
+            return _img_to_data_url(img, "JPEG", 84)
+        print(f"[html] Pollinations HTTP {resp.status_code} (seed={seed}): {resp.text[:120]}")
+    except Exception as exc:
+        print(f"[html] Scene image fetch skipped (seed={seed}): {exc}")
+    return None
 
 
 def _img_to_data_url(img: Image.Image | None, fmt: str = "JPEG", quality: int = 86) -> str | None:
@@ -61,6 +169,43 @@ def render_html_reel(
     avatar_open_path = ROOT_DIR / "assets" / "avatar_open.jpg"
     avatar_open_img = Image.open(avatar_open_path) if avatar_open_path.exists() else None
 
+    # Fetch one unique free AI illustration per body segment (capped at 4 to keep runs fast)
+    target_segments = [s for s in timed_segments if 1 <= s.index <= 4]
+    gemini_prompts = _build_visual_prompts_with_gemini(article, script, target_segments, config)
+    prompt_by_idx: dict[int, str] = {}
+    for seg_obj, g_prompt in zip(target_segments, gemini_prompts):
+        prompt_by_idx[seg_obj.index] = f"{g_prompt}, cinematic dark lighting, photorealistic, no text, no watermark"
+
+    segments_payload: list[dict[str, Any]] = []
+    for s in timed_segments:
+        scene_img_url: str | None = None
+        if 1 <= s.index <= 4:
+            if s.index in prompt_by_idx:
+                ai_prompt = prompt_by_idx[s.index]
+            else:
+                headline_ctx = (script.headline or article.title).strip()[:70]
+                seg_ctx = " ".join(s.text.split()[:18])
+                ai_prompt = (
+                    f"photorealistic editorial photo depicting {headline_ctx}, "
+                    f"specifically {seg_ctx}, dark navy studio lighting, no text, no watermark"
+                )
+            print(f"[html] Prompt for segment {s.index} ({s.label}): {ai_prompt}")
+            save_file = out_dir / f"scene_{s.index}.jpg"
+            scene_img_url = _fetch_ai_scene_image(ai_prompt, seed=100 + s.index * 17, save_path=save_file)
+            if scene_img_url:
+                print(f"[html] Saved custom AI scene image -> {save_file}")
+        segments_payload.append(
+            {
+                "index": s.index,
+                "label": s.label,
+                "text": s.text,
+                "start": round(s.start, 3),
+                "end": round(s.end, 3),
+                "sceneImageDataUrl": scene_img_url,
+                "words": [[w_txt, round(ws, 3), round(we, 3)] for (w_txt, ws, we) in s.words],
+            }
+        )
+
     payload = {
         "handle": config["brand"].get("handle", "@vgtechnews"),
         "displayName": config["brand"].get("display_name", "VG Tech News"),
@@ -69,23 +214,14 @@ def render_html_reel(
         "source": article.source,
         "headline": script.headline or article.title,
         "newsDate": script.published_date_ist,
+        "theme": getattr(script, "theme", "cyber") or "cyber",
         "totalDuration": round(total_dur, 3),
         "outroSeconds": float(config["video"].get("outro_seconds", 2.9)),
         "heroDataUrl": _img_to_data_url(hero_img, "JPEG", 85),
         "logoDataUrl": _img_to_data_url(logo_img, "JPEG", 90),
         "avatarDataUrl": _img_to_data_url(avatar_img, "JPEG", 90),
         "avatarOpenDataUrl": _img_to_data_url(avatar_open_img, "JPEG", 90),
-        "segments": [
-            {
-                "index": s.index,
-                "label": s.label,
-                "text": s.text,
-                "start": round(s.start, 3),
-                "end": round(s.end, 3),
-                "words": [[w_txt, round(ws, 3), round(we, 3)] for (w_txt, ws, we) in s.words],
-            }
-            for s in timed_segments
-        ],
+        "segments": segments_payload,
     }
 
     html_src = TEMPLATE_PATH.read_text(encoding="utf-8")
