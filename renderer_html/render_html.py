@@ -214,6 +214,7 @@ def render_html_reel(
         "source": article.source,
         "headline": script.headline or article.title,
         "newsDate": script.published_date_ist,
+        "theme": getattr(script, "theme", "cyber") or "cyber",
         "totalDuration": round(total_dur, 3),
         "outroSeconds": float(config["video"].get("outro_seconds", 2.9)),
         "heroDataUrl": _img_to_data_url(hero_img, "JPEG", 85),

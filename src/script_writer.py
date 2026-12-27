@@ -50,6 +50,7 @@ class ReelScript:
     hashtags: list[str]
     published_date_ist: str
     yt_hashtags: list[str] | None = None
+    theme: str = "cyber"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -240,6 +241,7 @@ def _try_gemini_script(
         '- "caption": complete, well-formatted Instagram caption (450–700 chars, full summary with zero mid-sentence "..." cutoffs, interactive question, source credit, and news date)\n'
         '- "hashtags": array of 16–22 high-reach Instagram Reels hashtags starting with # (mix Reels discovery tags like #Reels #InstagramReels #TechReels #ExplorePage #ViralReels with broad AI/tech tags and exact company/model/region/topic tags; no duplicates)\n'
         '- "yt_hashtags": array of 8–12 high-reach YouTube Shorts hashtags starting with # (NO Instagram/Reels tags; start with #Shorts #YouTubeShorts #TechShorts #AIShorts plus popular trending topic/company/region tags; no duplicates)\n'
+        '- "theme": pick the single best visual color theme matching the story mood — one of: "cyber" (AI/models/software), "crimson" (layoffs/alerts/security/drama), "emerald" (funding/startups/India tech/growth), "amber" (hardware/chips/robotics/China tech), "violet" (benchmarks/science/future tech)\n'
     )
     try:
         resp = requests.post(
@@ -284,6 +286,9 @@ def _try_gemini_script(
             base_caption = f"{base_caption}\n\n🔗 {article.url}"
         caption = f"{base_caption}\n\n{' '.join(hashtags)}".strip()
 
+        raw_theme = str(parsed.get("theme", "cyber")).strip().lower()
+        theme = raw_theme if raw_theme in ("cyber", "crimson", "emerald", "amber", "violet") else "cyber"
+
         return ReelScript(
             headline=_truncate(str(parsed.get("headline", article.title)), 82),
             segments=segments[:6],
@@ -293,6 +298,7 @@ def _try_gemini_script(
             hashtags=hashtags,
             published_date_ist=published_date_ist,
             yt_hashtags=yt_hashtags,
+            theme=theme,
         )
     except (requests.RequestException, KeyError, IndexError, json.JSONDecodeError) as exc:
         print(f"[script] Gemini fallback triggered ({exc}).")
