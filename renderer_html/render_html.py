@@ -77,7 +77,36 @@ def _build_visual_prompts_with_gemini(
 
 
 def _fetch_ai_scene_image(prompt: str, seed: int, save_path: Path | None = None) -> str | None:
-    """Generate a custom scene image via Pollinations.ai Flux model (no API key required)."""
+    """Generate a custom scene image via Cloudflare Workers AI (FLUX.1-schnell), falling back to Pollinations."""
+    cf_account = os.getenv("CF_ACCOUNT_ID", "").strip()
+    cf_token = os.getenv("CF_API_TOKEN", "").strip()
+    if cf_account and cf_token:
+        cf_url = f"https://api.cloudflare.com/client/v4/accounts/{cf_account}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+        try:
+            resp = requests.post(
+                cf_url,
+                headers={
+                    "Authorization": f"Bearer {cf_token}",
+                    "Content-Type": "application/json",
+                },
+                json={"prompt": prompt[:500], "steps": 4},
+                timeout=45,
+            )
+            if resp.status_code == 200:
+                body = resp.json()
+                b64_img = (body.get("result") or {}).get("image")
+                if b64_img:
+                    raw_bytes = base64.b64decode(b64_img)
+                    img = Image.open(BytesIO(raw_bytes)).convert("RGB")
+                    if save_path is not None:
+                        img.save(save_path, format="JPEG", quality=88)
+                    print(f"[html] Generated FLUX image via Cloudflare Workers AI (seed={seed})")
+                    return _img_to_data_url(img, "JPEG", 84)
+            print(f"[html] Cloudflare Workers AI HTTP {resp.status_code} (seed={seed}): {resp.text[:160]}")
+        except Exception as exc:
+            print(f"[html] Cloudflare Workers AI error (seed={seed}): {exc}")
+
+    # Fallback: Pollinations.ai (no API key)
     encoded = urllib.parse.quote(prompt[:320])
     url = (
         f"https://image.pollinations.ai/prompt/{encoded}"
