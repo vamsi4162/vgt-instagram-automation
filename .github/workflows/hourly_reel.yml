@@ -141,6 +141,8 @@ jobs:
             out/carousel_*.png
             out/carousel_urls.json
             out/youtube_url.txt
+            out/thumb.jpg
+            out/scene_*.jpg
           retention-days: 7
           if-no-files-found: ignore
 

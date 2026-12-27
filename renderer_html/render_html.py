@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import subprocess
 import time
 import urllib.parse
@@ -22,15 +23,74 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "scene.html"
 
 
-def _fetch_ai_scene_image(prompt: str, seed: int) -> str | None:
-    """Generate a free custom scene illustration via Pollinations.ai (no API key required)."""
-    encoded = urllib.parse.quote(prompt[:220])
-    url = f"https://image.pollinations.ai/prompt/{encoded}?width=940&height=600&nologo=true&seed={seed}"
+def _build_visual_prompts_with_gemini(
+    article: Article,
+    script: ReelScript,
+    target_segments: list[Any],
+    config: dict[str, Any],
+) -> list[str]:
+    """Ask Gemini for hyper-specific, concrete visual prompts matching each segment."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key or not target_segments:
+        return []
+
+    model = os.getenv("GEMINI_MODEL", "").strip() or config.get("ai", {}).get(
+        "gemini_model", "gemini-3.5-flash-lite"
+    )
+    endpoint = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent?key={api_key}"
+    )
+    segs_block = "\n".join(
+        f"{i}: [{s.label}] {s.text}" for i, s in enumerate(target_segments)
+    )
+    prompt = (
+        "Write one concrete, photorealistic image-generation prompt for EACH news segment below.\n"
+        f"Main Story Headline: {script.headline or article.title}\n"
+        f"Category: {article.category} | Source: {article.source}\n\n"
+        f"Segments:\n{segs_block}\n\n"
+        "Rules for each prompt:\n"
+        "- Describe ONLY visible physical objects, people, screens, devices, buildings, or actions directly tied to that segment.\n"
+        "- 18 to 28 words max per prompt.\n"
+        "- Match the story's exact company/industry/region (e.g., AI server racks, robotics lab, office desk, smartphone app, etc.).\n"
+        "- NO text, NO words, NO letters, NO watermarks, NO logos inside the image.\n"
+        'Return ONLY valid JSON: {"prompts": ["prompt 0", "prompt 1", ...]}'
+    )
     try:
-        resp = requests.get(url, timeout=22, headers={"User-Agent": "VGTechNewsBot/1.0"})
+        resp = requests.post(
+            endpoint,
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json"},
+            },
+            timeout=20,
+        )
+        if resp.status_code == 200:
+            raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+            parsed = json.loads(raw)
+            prompts = parsed.get("prompts", [])
+            if isinstance(prompts, list) and len(prompts) == len(target_segments):
+                return [str(p).strip() for p in prompts]
+    except Exception as exc:
+        print(f"[html] Gemini visual prompt generation skipped ({exc}); using fallback.")
+    return []
+
+
+def _fetch_ai_scene_image(prompt: str, seed: int, save_path: Path | None = None) -> str | None:
+    """Generate a custom scene image via Pollinations.ai Flux model (no API key required)."""
+    encoded = urllib.parse.quote(prompt[:320])
+    url = (
+        f"https://image.pollinations.ai/prompt/{encoded}"
+        f"?width=940&height=600&model=flux&nologo=true&seed={seed}"
+    )
+    try:
+        resp = requests.get(url, timeout=35, headers={"User-Agent": "VGTechNewsBot/1.0"})
         if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("image/"):
             img = Image.open(BytesIO(resp.content)).convert("RGB")
+            if save_path is not None:
+                img.save(save_path, format="JPEG", quality=88)
             return _img_to_data_url(img, "JPEG", 84)
+        print(f"[html] Pollinations HTTP {resp.status_code} (seed={seed}): {resp.text[:120]}")
     except Exception as exc:
         print(f"[html] Scene image fetch skipped (seed={seed}): {exc}")
     return None
@@ -78,21 +138,30 @@ def render_html_reel(
     avatar_open_img = Image.open(avatar_open_path) if avatar_open_path.exists() else None
 
     # Fetch one unique free AI illustration per body segment (capped at 4 to keep runs fast)
+    target_segments = [s for s in timed_segments if 1 <= s.index <= 4]
+    gemini_prompts = _build_visual_prompts_with_gemini(article, script, target_segments, config)
+    prompt_by_idx: dict[int, str] = {}
+    for seg_obj, g_prompt in zip(target_segments, gemini_prompts):
+        prompt_by_idx[seg_obj.index] = f"{g_prompt}, cinematic dark lighting, photorealistic, no text, no watermark"
+
     segments_payload: list[dict[str, Any]] = []
     for s in timed_segments:
         scene_img_url: str | None = None
         if 1 <= s.index <= 4:
-            headline_ctx = (script.headline or article.title).strip()[:70]
-            seg_ctx = " ".join(s.text.split()[:18])
-            ai_prompt = (
-                f"realistic editorial photo illustrating {headline_ctx}, "
-                f"specifically showing {seg_ctx}, "
-                f"{article.category.lower()} news scene, dark navy cinematic studio lighting, "
-                "high detail, no text, no letters, no watermark"
-            )
-            scene_img_url = _fetch_ai_scene_image(ai_prompt, seed=100 + s.index * 17)
+            if s.index in prompt_by_idx:
+                ai_prompt = prompt_by_idx[s.index]
+            else:
+                headline_ctx = (script.headline or article.title).strip()[:70]
+                seg_ctx = " ".join(s.text.split()[:18])
+                ai_prompt = (
+                    f"photorealistic editorial photo depicting {headline_ctx}, "
+                    f"specifically {seg_ctx}, dark navy studio lighting, no text, no watermark"
+                )
+            print(f"[html] Prompt for segment {s.index} ({s.label}): {ai_prompt}")
+            save_file = out_dir / f"scene_{s.index}.jpg"
+            scene_img_url = _fetch_ai_scene_image(ai_prompt, seed=100 + s.index * 17, save_path=save_file)
             if scene_img_url:
-                print(f"[html] Generated custom AI scene image for segment {s.index} ({s.label})")
+                print(f"[html] Saved custom AI scene image -> {save_file}")
         segments_payload.append(
             {
                 "index": s.index,
