@@ -6,10 +6,12 @@ import base64
 import json
 import subprocess
 import time
+import urllib.parse
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+import requests
 from PIL import Image
 
 from fetch_news import Article
@@ -18,6 +20,20 @@ from script_writer import ReelScript
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "scene.html"
+
+
+def _fetch_ai_scene_image(prompt: str, seed: int) -> str | None:
+    """Generate a free custom scene illustration via Pollinations.ai (no API key required)."""
+    encoded = urllib.parse.quote(prompt[:220])
+    url = f"https://image.pollinations.ai/prompt/{encoded}?width=940&height=600&nologo=true&seed={seed}"
+    try:
+        resp = requests.get(url, timeout=22, headers={"User-Agent": "VGTechNewsBot/1.0"})
+        if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("image/"):
+            img = Image.open(BytesIO(resp.content)).convert("RGB")
+            return _img_to_data_url(img, "JPEG", 84)
+    except Exception as exc:
+        print(f"[html] Scene image fetch skipped (seed={seed}): {exc}")
+    return None
 
 
 def _img_to_data_url(img: Image.Image | None, fmt: str = "JPEG", quality: int = 86) -> str | None:
@@ -61,6 +77,31 @@ def render_html_reel(
     avatar_open_path = ROOT_DIR / "assets" / "avatar_open.jpg"
     avatar_open_img = Image.open(avatar_open_path) if avatar_open_path.exists() else None
 
+    # Fetch one unique free AI illustration per body segment (capped at 4 to keep runs fast)
+    segments_payload: list[dict[str, Any]] = []
+    for s in timed_segments:
+        scene_img_url: str | None = None
+        if 1 <= s.index <= 4:
+            short_topic = " ".join(s.text.split()[:12])
+            ai_prompt = (
+                f"modern editorial tech news illustration, {s.label}, {short_topic}, "
+                "sleek dark navy studio lighting, subtle cyan and amber accents, no text, no watermark"
+            )
+            scene_img_url = _fetch_ai_scene_image(ai_prompt, seed=100 + s.index * 17)
+            if scene_img_url:
+                print(f"[html] Generated custom AI scene image for segment {s.index} ({s.label})")
+        segments_payload.append(
+            {
+                "index": s.index,
+                "label": s.label,
+                "text": s.text,
+                "start": round(s.start, 3),
+                "end": round(s.end, 3),
+                "sceneImageDataUrl": scene_img_url,
+                "words": [[w_txt, round(ws, 3), round(we, 3)] for (w_txt, ws, we) in s.words],
+            }
+        )
+
     payload = {
         "handle": config["brand"].get("handle", "@vgtechnews"),
         "displayName": config["brand"].get("display_name", "VG Tech News"),
@@ -75,17 +116,7 @@ def render_html_reel(
         "logoDataUrl": _img_to_data_url(logo_img, "JPEG", 90),
         "avatarDataUrl": _img_to_data_url(avatar_img, "JPEG", 90),
         "avatarOpenDataUrl": _img_to_data_url(avatar_open_img, "JPEG", 90),
-        "segments": [
-            {
-                "index": s.index,
-                "label": s.label,
-                "text": s.text,
-                "start": round(s.start, 3),
-                "end": round(s.end, 3),
-                "words": [[w_txt, round(ws, 3), round(we, 3)] for (w_txt, ws, we) in s.words],
-            }
-            for s in timed_segments
-        ],
+        "segments": segments_payload,
     }
 
     html_src = TEMPLATE_PATH.read_text(encoding="utf-8")

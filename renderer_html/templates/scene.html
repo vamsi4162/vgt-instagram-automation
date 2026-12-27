@@ -317,9 +317,10 @@ for (let i = 0; i < 24; i++) {
 
 const easeOut = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
 
-function buildHeroHTML(showBubbles, zoom, tiltDeg) {
-  const imgTag = DATA.heroDataUrl
-    ? `<img src="${DATA.heroDataUrl}" style="transform: scale(${zoom.toFixed(3)})" />`
+function buildHeroHTML(showBubbles, zoom, tiltDeg, customUrl) {
+  const src = customUrl || DATA.heroDataUrl;
+  const imgTag = src
+    ? `<img src="${src}" style="transform: scale(${zoom.toFixed(3)})" />`
     : `<div class="hero-placeholder"><div class="big">${DATA.category}</div><div class="sub">${DATA.source}</div></div>`;
   const bubbles = showBubbles ? `
     <div class="bubble-stack">
@@ -389,7 +390,17 @@ window.renderAt = function(t, energy) {
     const floatY = yShift + Math.sin(t * 2.1) * 12;
     const tilt = Math.sin(t * 1.1) * 1.4;
 
-    if (variant === 0) {
+    if (seg.sceneImageDataUrl) {
+      // Unique custom AI-generated illustration for this segment with smooth Ken Burns zoom/tilt
+      const zoom = 1.03 + Math.min(0.14, segAge * 0.025);
+      const panTilt = (seg.index % 2 === 0 ? 1 : -1) * (0.9 + Math.sin(t * 0.9) * 0.8);
+      sceneEl.innerHTML = `
+        <div style="transform:translateY(${yShift.toFixed(1)}px); opacity:${enter.toFixed(2)}; display:flex; flex-direction:column; align-items:center; gap:26px;">
+          <div class="cat-pill" style="font-size:24px; padding:12px 28px;">${seg.label}</div>
+          ${buildHeroHTML(false, zoom, panTilt, seg.sceneImageDataUrl)}
+          <div class="headline-hook" style="font-size:36px; margin-top:4px; max-width:900px;">${seg.text.slice(0, 115)}${seg.text.length > 115 ? "…" : ""}</div>
+        </div>`;
+    } else if (variant === 0) {
       // Layout B: Animated stat/equalizer card
       const b1 = Math.round(45 + 55 * (0.5 + 0.5 * Math.sin(t * 4.2 + 0.0)));
       const b2 = Math.round(55 + 80 * (0.5 + 0.5 * Math.sin(t * 4.8 + 1.3)));
