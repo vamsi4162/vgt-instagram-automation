@@ -303,7 +303,7 @@ def _build_ambient_bed(
                         bed[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
                     peak = float(np.max(np.abs(bed))) or 1.0
                     print(f"[bgm] Using custom track {candidate.name} (mood={mood})")
-                    return (bed / peak) * 0.11
+                    return (bed / peak) * 0.24
             except Exception as exc:
                 print(f"[bgm] Custom {candidate.name} failed ({exc}); using procedural track.")
 
@@ -356,7 +356,7 @@ def _build_ambient_bed(
     arp_rate = (bpm / 60.0) * 2.0
     arp_step = (t * arp_rate).astype(np.int32) % 4
     arp_env = np.exp(-((t * arp_rate) % 1.0) * 7.5)
-    arp = 0.09 * np.sin(2.0 * np.pi * arp_freqs[np.arange(total_samples), arp_step] * t) * arp_env
+    arp = 0.22 * np.sin(2.0 * np.pi * arp_freqs[np.arange(total_samples), arp_step] * t) * arp_env
 
     lfo = 0.78 + 0.22 * np.sin(2.0 * np.pi * 0.25 * t)
     bed = (pad * lfo) + sub_bass + arp
@@ -368,7 +368,7 @@ def _build_ambient_bed(
 
     peak = float(np.max(np.abs(bed))) or 1.0
     print(f"[bgm] Synthesized procedural '{mood}' track ({bpm:.0f} BPM)")
-    return (bed / peak) * 0.115
+    return (bed / peak) * 0.28
 
 
 def _write_wav_int16(path: Path, samples: np.ndarray, sr: int) -> None:
