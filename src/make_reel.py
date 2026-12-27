@@ -283,32 +283,64 @@ def _allocate_word_timings(text: str, start: float, end: float) -> list[tuple[st
     return timed
 
 
-def _build_ambient_bed(total_samples: int, sr: int, ffmpeg_exe: str | None = None) -> np.ndarray:
-    """Rich royalty-free tech news background music bed (uses assets/bgm.mp3 if present)."""
-    custom_bgm = ROOT_DIR / "assets" / "bgm.mp3"
-    if custom_bgm.exists() and ffmpeg_exe:
-        try:
-            bgm = _decode_to_float_mono(ffmpeg_exe, custom_bgm, sr=sr)
-            if len(bgm) > sr:
-                reps = (total_samples + len(bgm) - 1) // len(bgm)
-                bed = np.tile(bgm, reps)[:total_samples].astype(np.float32)
-                fade_len = min(total_samples // 4, int(sr * 1.4))
-                if fade_len > 0:
-                    bed[:fade_len] *= np.linspace(0.0, 1.0, fade_len, dtype=np.float32)
-                    bed[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
-                peak = float(np.max(np.abs(bed))) or 1.0
-                return (bed / peak) * 0.11  # ~-19 dB gentle BGM under narration
-        except Exception as exc:
-            print(f"[bgm] Custom assets/bgm.mp3 failed ({exc}); using procedural track.")
+def _build_ambient_bed(
+    total_samples: int,
+    sr: int,
+    ffmpeg_exe: str | None = None,
+    mood: str = "tech",
+) -> np.ndarray:
+    """Mood-matched royalty-free background music bed (uses assets/bgm/<mood>.mp3 or assets/bgm.mp3 if present)."""
+    for candidate in (ROOT_DIR / "assets" / "bgm" / f"{mood}.mp3", ROOT_DIR / "assets" / "bgm.mp3"):
+        if candidate.exists() and ffmpeg_exe:
+            try:
+                bgm = _decode_to_float_mono(ffmpeg_exe, candidate, sr=sr)
+                if len(bgm) > sr:
+                    reps = (total_samples + len(bgm) - 1) // len(bgm)
+                    bed = np.tile(bgm, reps)[:total_samples].astype(np.float32)
+                    fade_len = min(total_samples // 4, int(sr * 1.4))
+                    if fade_len > 0:
+                        bed[:fade_len] *= np.linspace(0.0, 1.0, fade_len, dtype=np.float32)
+                        bed[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
+                    peak = float(np.max(np.abs(bed))) or 1.0
+                    print(f"[bgm] Using custom track {candidate.name} (mood={mood})")
+                    return (bed / peak) * 0.11
+            except Exception as exc:
+                print(f"[bgm] Custom {candidate.name} failed ({exc}); using procedural track.")
 
+    mood_presets = {
+        "tense": (98.0, 52.0, np.array([
+            [130.81, 155.56, 196.00, 233.08],
+            [116.54, 146.83, 174.61, 233.08],
+            [103.83, 130.81, 155.56, 196.00],
+            [98.00,  123.47, 146.83, 196.00],
+        ], dtype=np.float32)),
+        "upbeat": (122.0, 65.0, np.array([
+            [196.00, 246.94, 293.66, 392.00],
+            [164.81, 196.00, 246.94, 329.63],
+            [130.81, 164.81, 196.00, 261.63],
+            [146.83, 185.00, 220.00, 293.66],
+        ], dtype=np.float32)),
+        "cinematic": (106.0, 55.0, np.array([
+            [146.83, 174.61, 220.00, 261.63],
+            [116.54, 146.83, 174.61, 220.00],
+            [174.61, 220.00, 261.63, 349.23],
+            [130.81, 164.81, 196.00, 261.63],
+        ], dtype=np.float32)),
+        "chill": (90.0, 50.0, np.array([
+            [174.61, 220.00, 261.63, 329.63],
+            [164.81, 196.00, 246.94, 293.66],
+            [146.83, 174.61, 220.00, 261.63],
+            [130.81, 164.81, 196.00, 246.94],
+        ], dtype=np.float32)),
+        "tech": (112.0, 58.0, np.array([
+            [110.00, 164.81, 220.00, 261.63],
+            [87.31,  130.81, 174.61, 220.00],
+            [130.81, 196.00, 261.63, 329.63],
+            [98.00,  146.83, 196.00, 246.94],
+        ], dtype=np.float32)),
+    }
+    bpm, bass_freq, chords = mood_presets.get(mood, mood_presets["tech"])
     t = np.arange(total_samples, dtype=np.float32) / float(sr)
-    # 4-bar modern tech/news chord progression (Am -> F -> C -> G, 4s per bar)
-    chords = np.array([
-        [110.00, 164.81, 220.00, 261.63],  # Am
-        [87.31,  130.81, 174.61, 220.00],  # F
-        [130.81, 196.00, 261.63, 329.63],  # C
-        [98.00,  146.83, 196.00, 246.94],  # G
-    ], dtype=np.float32)
     bar_idx = ((t / 4.0).astype(np.int32)) % len(chords)
     pad = (
         0.38 * np.sin(2.0 * np.pi * chords[bar_idx, 0] * t)
@@ -316,28 +348,26 @@ def _build_ambient_bed(total_samples: int, sr: int, ffmpeg_exe: str | None = Non
         + 0.20 * np.sin(2.0 * np.pi * chords[bar_idx, 2] * t)
         + 0.17 * np.sin(2.0 * np.pi * chords[bar_idx, 3] * t)
     )
-    # Soft rhythmic pulse at 112 BPM (~1.867 beats/sec)
-    beat_phase = (t * (112.0 / 60.0)) % 1.0
+    beat_phase = (t * (bpm / 60.0)) % 1.0
     kick_env = np.exp(-beat_phase * 14.0)
-    sub_bass = 0.28 * np.sin(2.0 * np.pi * 58.0 * t) * kick_env
+    sub_bass = 0.28 * np.sin(2.0 * np.pi * bass_freq * t) * kick_env
 
-    # Gentle arpeggio shimmer
-    arp_freqs = np.array([220.0, 261.63, 329.63, 392.0], dtype=np.float32)
-    arp_idx = (t * 3.733).astype(np.int32) % 4
-    arp_env = np.exp(-((t * 3.733) % 1.0) * 7.5)
-    arp = 0.10 * np.sin(2.0 * np.pi * arp_freqs[arp_idx] * t) * arp_env
+    arp_freqs = chords[bar_idx] * 2.0
+    arp_rate = (bpm / 60.0) * 2.0
+    arp_step = (t * arp_rate).astype(np.int32) % 4
+    arp_env = np.exp(-((t * arp_rate) % 1.0) * 7.5)
+    arp = 0.09 * np.sin(2.0 * np.pi * arp_freqs[np.arange(total_samples), arp_step] * t) * arp_env
 
     lfo = 0.78 + 0.22 * np.sin(2.0 * np.pi * 0.25 * t)
     bed = (pad * lfo) + sub_bass + arp
 
-    # Fade in/out smoothly
     fade_len = min(total_samples // 4, int(sr * 1.4))
     if fade_len > 0:
         bed[:fade_len] *= np.linspace(0.0, 1.0, fade_len, dtype=np.float32)
         bed[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
 
-    # Balanced (~-18 dB) so music feels energetic while Bella's voice stays crystal clear
     peak = float(np.max(np.abs(bed))) or 1.0
+    print(f"[bgm] Synthesized procedural '{mood}' track ({bpm:.0f} BPM)")
     return (bed / peak) * 0.115
 
 
@@ -402,7 +432,12 @@ def _build_timed_audio(
     voice_wav = out_dir / "voiceover.wav"
     _write_wav_int16(voice_wav, voice_track, sr)
 
-    ambient = _build_ambient_bed(len(voice_track), sr, ffmpeg_exe=ffmpeg_exe)
+    ambient = _build_ambient_bed(
+        len(voice_track),
+        sr,
+        ffmpeg_exe=ffmpeg_exe,
+        mood=getattr(script, "music_mood", "tech") or "tech",
+    )
     master = voice_track + ambient
     master_wav = out_dir / "master_audio.wav"
     _write_wav_int16(master_wav, master, sr)

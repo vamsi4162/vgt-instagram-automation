@@ -51,6 +51,7 @@ class ReelScript:
     published_date_ist: str
     yt_hashtags: list[str] | None = None
     theme: str = "cyber"
+    music_mood: str = "tech"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -242,6 +243,7 @@ def _try_gemini_script(
         '- "hashtags": array of 16–22 high-reach Instagram Reels hashtags starting with # (mix Reels discovery tags like #Reels #InstagramReels #TechReels #ExplorePage #ViralReels with broad AI/tech tags and exact company/model/region/topic tags; no duplicates)\n'
         '- "yt_hashtags": array of 8–12 high-reach YouTube Shorts hashtags starting with # (NO Instagram/Reels tags; start with #Shorts #YouTubeShorts #TechShorts #AIShorts plus popular trending topic/company/region tags; no duplicates)\n'
         '- "theme": pick the single best visual color theme matching the story mood — one of: "cyber" (AI/models/software), "crimson" (layoffs/alerts/security/drama), "emerald" (funding/startups/India tech/growth), "amber" (hardware/chips/robotics/China tech), "violet" (benchmarks/science/future tech)\n'
+        '- "music_mood": pick the matching background music mood — one of: "tech", "tense", "upbeat", "cinematic", "chill"\n'
     )
     try:
         resp = requests.post(
@@ -288,6 +290,9 @@ def _try_gemini_script(
 
         raw_theme = str(parsed.get("theme", "cyber")).strip().lower()
         theme = raw_theme if raw_theme in ("cyber", "crimson", "emerald", "amber", "violet") else "cyber"
+        theme_to_mood = {"cyber": "tech", "crimson": "tense", "emerald": "upbeat", "amber": "cinematic", "violet": "chill"}
+        raw_mood = str(parsed.get("music_mood", "")).strip().lower()
+        music_mood = raw_mood if raw_mood in ("tech", "tense", "upbeat", "cinematic", "chill") else theme_to_mood.get(theme, "tech")
 
         return ReelScript(
             headline=_truncate(str(parsed.get("headline", article.title)), 82),
@@ -299,6 +304,7 @@ def _try_gemini_script(
             published_date_ist=published_date_ist,
             yt_hashtags=yt_hashtags,
             theme=theme,
+            music_mood=music_mood,
         )
     except (requests.RequestException, KeyError, IndexError, json.JSONDecodeError) as exc:
         print(f"[script] Gemini fallback triggered ({exc}).")
