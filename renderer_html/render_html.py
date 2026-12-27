@@ -45,15 +45,18 @@ def _build_visual_prompts_with_gemini(
         f"{i}: [{s.label}] {s.text}" for i, s in enumerate(target_segments)
     )
     prompt = (
-        "Write one concrete, photorealistic image-generation prompt for EACH news segment below.\n"
+        "You are a photo editor for a top global tech newsroom (like The Verge / Bloomberg / TechCrunch).\n"
+        "Write one highly relevant, photorealistic image-generation prompt for EACH news segment below.\n"
         f"Main Story Headline: {script.headline or article.title}\n"
-        f"Category: {article.category} | Source: {article.source}\n\n"
+        f"Category: {article.category} | Region: {article.region} | Source: {article.source}\n\n"
         f"Segments:\n{segs_block}\n\n"
-        "Rules for each prompt:\n"
-        "- Describe ONLY visible physical objects, people, screens, devices, buildings, or actions directly tied to that segment.\n"
-        "- 18 to 28 words max per prompt.\n"
-        "- Match the story's exact company/industry/region (e.g., AI server racks, robotics lab, office desk, smartphone app, etc.).\n"
-        "- NO text, NO words, NO letters, NO watermarks, NO logos inside the image.\n"
+        "Strict quality & relevance guardrails:\n"
+        "- EVERY image must clearly depict the exact industry, product, object, or real-world situation in THAT segment.\n"
+        "- Vary camera angles across the 4 shots like a real documentary: (1) tight close-up of the key object/device, (2) over-the-shoulder workspace shot, (3) wide environmental/office/city shot, (4) expressive candid human/impact shot.\n"
+        "- Match the story's real region & setting accurately (e.g. India, China, US, Europe).\n"
+        "- NO generic sci-fi clichés (no glowing blue brains, floating holograms, matrix code rain, or cyberpunk robots unless the story is literally about robots).\n"
+        "- NO text, NO words, NO numbers, NO letters, NO fake logos, NO watermarks, NO distorted hands or extra fingers.\n"
+        "- Keep each prompt 20 to 32 concise, concrete visual words describing only what the camera sees.\n"
         'Return ONLY valid JSON: {"prompts": ["prompt 0", "prompt 1", ...]}'
     )
     try:
