@@ -82,10 +82,13 @@ def render_html_reel(
     for s in timed_segments:
         scene_img_url: str | None = None
         if 1 <= s.index <= 4:
-            short_topic = " ".join(s.text.split()[:12])
+            headline_ctx = (script.headline or article.title).strip()[:70]
+            seg_ctx = " ".join(s.text.split()[:18])
             ai_prompt = (
-                f"modern editorial tech news illustration, {s.label}, {short_topic}, "
-                "sleek dark navy studio lighting, subtle cyan and amber accents, no text, no watermark"
+                f"realistic editorial photo illustrating {headline_ctx}, "
+                f"specifically showing {seg_ctx}, "
+                f"{article.category.lower()} news scene, dark navy cinematic studio lighting, "
+                "high detail, no text, no letters, no watermark"
             )
             scene_img_url = _fetch_ai_scene_image(ai_prompt, seed=100 + s.index * 17)
             if scene_img_url:
