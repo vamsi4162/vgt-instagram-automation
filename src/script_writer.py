@@ -52,6 +52,7 @@ class ReelScript:
     yt_hashtags: list[str] | None = None
     theme: str = "cyber"
     music_mood: str = "tech"
+    tts_segments: list[str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -232,7 +233,8 @@ def _try_gemini_script(
         "- No emojis or hashtags inside \"segments\".\n\n"
         "Return ONLY valid JSON with keys:\n"
         '- "headline": ultra-catchy, curiosity-driven scroll-stopping title for IG Reels & YT Shorts (5–9 punchy words, max 60 chars, bold impact angle like "OpenAI Just Shocked Everyone With This" or "Why Engineers Are Leaving Big Tech Now" — NO dry press-release phrasing)\n'
-        '- "segments": array of 5 to 6 complete spoken segments (15–24 words each):\n'
+        '- "segments": array of 5 to 6 complete display segments for ON-SCREEN CAPTIONS (15–24 words each; may use symbols like $, %, ₹, and acronyms like AI, GPU, API, MIMO)\n'
+        '- "tts_segments": array of the EXACT same length as "segments", rewritten strictly for TEXT-TO-SPEECH voiceover: ZERO special characters or symbols (NO $, ₹, %, +, &, /), spell out ALL numbers/currencies in natural spoken order (e.g. "$14.5M" -> "fourteen point five million dollars", "₹135 Cr" -> "one hundred thirty five crore rupees", "40%" -> "forty percent"), and expand technical abbreviations clearly so TTS reads them naturally (e.g. "MIMO" -> "my-mo", "vs" -> "versus", "CEO" -> "C E O" or "chief executive").\n'
         "  - 0: Hook — what happened, who is involved, and why it's big\n"
         "  - 1: Core details — exact announcement, numbers, model/product specs, or headcount impact\n"
         "  - 2: Deeper context — how it works, benchmark/competitor comparison, or rollout timeline\n"
@@ -267,6 +269,13 @@ def _try_gemini_script(
         ]
         if len(segments) < 3:
             return None
+        raw_tts_segs = parsed.get("tts_segments", [])
+        tts_segments: list[str] | None = None
+        if isinstance(raw_tts_segs, list) and len(raw_tts_segs) == len(segments):
+            tts_segments = [
+                _sanitize_for_tts(str(s), handle=handle, display_name=display_name)
+                for s in raw_tts_segs
+            ][:6]
         labels = [str(l).strip().upper()[:26] for l in parsed.get("fact_labels", [])]
         while len(labels) < len(segments):
             labels.append("KEY DETAIL" if len(labels) < len(segments) - 1 else "YOUR TAKE?")
@@ -305,6 +314,7 @@ def _try_gemini_script(
             yt_hashtags=yt_hashtags,
             theme=theme,
             music_mood=music_mood,
+            tts_segments=tts_segments,
         )
     except (requests.RequestException, KeyError, IndexError, json.JSONDecodeError) as exc:
         print(f"[script] Gemini fallback triggered ({exc}).")

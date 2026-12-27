@@ -352,14 +352,23 @@ def _build_ambient_bed(
     kick_env = np.exp(-beat_phase * 14.0)
     sub_bass = 0.28 * np.sin(2.0 * np.pi * bass_freq * t) * kick_env
 
-    arp_freqs = chords[bar_idx] * 2.0
+    arp_freqs = chords[bar_idx] * 3.0  # Phone-speaker friendly midrange (330–980 Hz)
     arp_rate = (bpm / 60.0) * 2.0
     arp_step = (t * arp_rate).astype(np.int32) % 4
-    arp_env = np.exp(-((t * arp_rate) % 1.0) * 7.5)
-    arp = 0.22 * np.sin(2.0 * np.pi * arp_freqs[np.arange(total_samples), arp_step] * t) * arp_env
+    arp_env = np.exp(-((t * arp_rate) % 1.0) * 6.0)
+    arp = (
+        0.34 * np.sin(2.0 * np.pi * arp_freqs[np.arange(total_samples), arp_step] * t)
+        + 0.14 * np.sin(4.0 * np.pi * arp_freqs[np.arange(total_samples), arp_step] * t)
+    ) * arp_env
 
-    lfo = 0.78 + 0.22 * np.sin(2.0 * np.pi * 0.25 * t)
-    bed = (pad * lfo) + sub_bass + arp
+    # Crisp light percussion tick on every off-beat so rhythm is audible on small speakers
+    hat_phase = (t * (bpm / 60.0) * 2.0) % 1.0
+    hat_env = np.exp(-hat_phase * 38.0)
+    rng = np.random.default_rng(42)
+    hat = 0.06 * rng.standard_normal(total_samples).astype(np.float32) * hat_env
+
+    lfo = 0.80 + 0.20 * np.sin(2.0 * np.pi * 0.25 * t)
+    bed = (pad * lfo) + sub_bass + arp + hat
 
     fade_len = min(total_samples // 4, int(sr * 1.4))
     if fade_len > 0:
@@ -367,8 +376,8 @@ def _build_ambient_bed(
         bed[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
 
     peak = float(np.max(np.abs(bed))) or 1.0
-    print(f"[bgm] Synthesized procedural '{mood}' track ({bpm:.0f} BPM)")
-    return (bed / peak) * 0.28
+    print(f"[bgm] Synthesized audible midrange '{mood}' track ({bpm:.0f} BPM)")
+    return (bed / peak) * 0.34
 
 
 def _write_wav_int16(path: Path, samples: np.ndarray, sr: int) -> None:
@@ -400,7 +409,12 @@ def _build_timed_audio(
     timed_segments: list[TimedSegment] = []
 
     for i, seg_text in enumerate(script.segments):
-        seg_samples = _synthesize_segment(seg_text, i, config, kokoro, ffmpeg_exe, out_dir, sr=sr)
+        tts_text = (
+            script.tts_segments[i]
+            if getattr(script, "tts_segments", None) and i < len(script.tts_segments)
+            else seg_text
+        )
+        seg_samples = _synthesize_segment(tts_text, i, config, kokoro, ffmpeg_exe, out_dir, sr=sr)
         # Trim tiny dead silence edges gently
         abs_s = np.abs(seg_samples)
         peak = float(np.max(abs_s)) or 1.0
