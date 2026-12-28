@@ -328,5 +328,13 @@
     "category": "CHINA TECH",
     "posted_at": "2026-12-28T15:11:30.130341+00:00",
     "media_id": "18122820662089774"
+  },
+  {
+    "url": "https://www.bleepingcomputer.com/news/security/mistral-ai-urges-vibe-sandbox-users-to-rotate-creds-after-breach/",
+    "title": "Mistral AI discloses breach, asks users to rotate credentials",
+    "source": "Hacker News",
+    "category": "CYBERSECURITY",
+    "posted_at": "2026-12-28T19:19:40.292593+00:00",
+    "media_id": "18125594003081332"
   }
 ]
