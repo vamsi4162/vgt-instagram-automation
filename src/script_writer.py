@@ -356,8 +356,12 @@ def _normalize_gemini_dialogue(
         text = _sanitize_for_tts(str(entry.get("text", "")), handle=handle, display_name=display_name)
         if not text:
             continue
+        # Always keep canonical "Bujji" in on-screen transcript/subtitles
+        text = re.sub(r"\b(?:booji|boojee|boodji|buhji|bujji)\b", "Bujji", text, flags=re.IGNORECASE)
         raw_tts = str(entry.get("tts_text", "")).strip()
         tts_text = _sanitize_for_tts(raw_tts or text, handle=handle, display_name=display_name)
+        # Always use phonetic "Booji" (/bˈuːdʒi/, BOO-jee) strictly for background TTS audio
+        tts_text = re.sub(r"\b(?:bujji|boojee|boodji|buhji)\b", "Booji", tts_text, flags=re.IGNORECASE)
         sp_raw = str(entry.get("speaker", "dev" if i % 2 == 0 else "orb")).strip().lower()
         speaker = "orb" if sp_raw in ("orb", "bujji", "ai", "jarvis", "bot") else "dev"
         label = str(entry.get("label", category)).strip().upper()[:24] or "TECH UPDATE"
@@ -454,8 +458,8 @@ def _try_gemini_script(
         '- "headline": ultra-catchy scroll-stopping title (5–9 punchy words, max 60 chars)\n'
         '- "dialogue": array of 6 objects, each with:\n'
         '    - "speaker": "dev" or "orb"\n'
-        '    - "text": ON-SCREEN caption text (symbols like $, %, ₹, AI, API allowed)\n'
-        '    - "tts_text": SPOKEN version with ZERO special symbols (spell out dollars, percent, crores, acronyms naturally; write "Booji" instead of "Bujji" so TTS pronounces it BOO-jee)\n'
+        '    - "text": ON-SCREEN transcript/subtitle text (keep spelling "Bujji"; symbols like $, %, ₹, AI, API allowed)\n'
+        '    - "tts_text": SPOKEN audio version ONLY with ZERO special symbols (spell out dollars, percent, crores, acronyms naturally; write "Booji" instead of "Bujji" for phonetic BOO-jee sound)\n'
         '    - "label": 2–3 word uppercase story badge (e.g. "ZEPTO IPO", "THE INVESTORS", "IPO MATH", "KEY NUMBERS", "YOUR TAKE")\n'
         '    - "camera": "wide", "dev", or "orb" (start and end with "wide"; zoom on the active speaker in between)\n'
         '    - "card_type": one of "hero" (turn 0), "grid" (turn 1), "checklist" (turn 2), "verify" (turn 3), "checklist" (turn 4), "cta" (turn 5)\n'
