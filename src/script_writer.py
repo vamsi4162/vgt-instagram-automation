@@ -455,7 +455,7 @@ def _try_gemini_script(
         '- "dialogue": array of 6 objects, each with:\n'
         '    - "speaker": "dev" or "orb"\n'
         '    - "text": ON-SCREEN caption text (symbols like $, %, ₹, AI, API allowed)\n'
-        '    - "tts_text": SPOKEN version with ZERO special symbols (spell out dollars, percent, crores, acronyms naturally)\n'
+        '    - "tts_text": SPOKEN version with ZERO special symbols (spell out dollars, percent, crores, acronyms naturally; write "Booji" instead of "Bujji" so TTS pronounces it BOO-jee)\n'
         '    - "label": 2–3 word uppercase story badge (e.g. "ZEPTO IPO", "THE INVESTORS", "IPO MATH", "KEY NUMBERS", "YOUR TAKE")\n'
         '    - "camera": "wide", "dev", or "orb" (start and end with "wide"; zoom on the active speaker in between)\n'
         '    - "card_type": one of "hero" (turn 0), "grid" (turn 1), "checklist" (turn 2), "verify" (turn 3), "checklist" (turn 4), "cta" (turn 5)\n'

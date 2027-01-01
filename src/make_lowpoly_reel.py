@@ -185,6 +185,14 @@ async def _edge_save_voice(text: str, voice: str, rate: str, out_mp3: Path) -> N
     await communicate.save(str(out_mp3))
 
 
+def _apply_tts_pronunciations(text: str) -> str:
+    """Replace names/terms that English TTS phonemizers mispronounce."""
+    import re
+
+    # Kokoro/espeak-ng pronounces "Bujji" as /bˈʌdʒi/ ("BUDG-ee"); "Booji" -> /bˈuːdʒi/ ("BOO-jee")
+    return re.sub(r"\bbujji\b", "Booji", text, flags=re.IGNORECASE)
+
+
 def _synthesize_speaker_turn(
     text: str,
     idx: int,
@@ -195,6 +203,7 @@ def _synthesize_speaker_turn(
     out_dir: Path,
     sr: int = 24000,
 ) -> np.ndarray:
+    text = _apply_tts_pronunciations(text)
     vcfg = config.get("video", {})
     if speaker == "orb":
         k_voice = vcfg.get("orb_voice", "af_heart")
