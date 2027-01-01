@@ -456,7 +456,7 @@ def _try_gemini_script(
         '        - checklist: {"eyebrow":"...","title":"...","items":["short point 1","short point 2","short point 3"]}\n'
         '        - verify: {"eyebrow":"VERIFIED","title":"...","badges":[{"label":"...","status":"...","color":"#22c55e"} (4 badges)],"days":[1,1,1,1,1,1,1]}\n'
         '        - cta: {"eyebrow":"BOOKMARK THIS","title":"...","subtitle":"short prompt","cta_label":"Follow ' + handle + '","badge_label":"Bookmarked"}\n'
-        '- "caption": complete formatted Instagram caption (450–700 chars, full summary, interactive question, source credit, date)\n'
+        '- "caption": complete formatted Instagram caption (450–700 chars, full summary, interactive question, source credit, date — DO NOT include hashtags inside caption)\n'
         '- "hashtags": array of 16–22 high-reach Instagram Reels hashtags starting with #\n'
         '- "yt_hashtags": array of 8–12 YouTube Shorts hashtags starting with # (start with #Shorts #YouTubeShorts #TechShorts #AIShorts)\n'
         '- "theme": one of "cyber", "crimson", "emerald", "amber", "violet"\n'
@@ -539,7 +539,15 @@ def _try_gemini_script(
             ["#Shorts", "#YouTubeShorts", "#TechShorts", "#AIShorts", "#TechNews"],
             brand_tag,
         ) if isinstance(ai_yt_tags, list) and ai_yt_tags else None
-        base_caption = str(parsed.get("caption", "")).strip()
+        raw_caption = str(parsed.get("caption", "")).strip()
+        # Strip any hashtag-only lines or trailing hashtag blocks Gemini may have embedded
+        cleaned_lines: list[str] = []
+        for ln in raw_caption.splitlines():
+            if re.match(r"^\s*(?:#[A-Za-z]\w*\s*)+$", ln):
+                continue
+            cleaned_ln = re.sub(r"(?:\s+#[A-Za-z]\w*)+\s*$", "", ln).rstrip()
+            cleaned_lines.append(cleaned_ln)
+        base_caption = re.sub(r"\n{3,}", "\n\n", "\n".join(cleaned_lines)).strip()
         if article.url and article.url not in base_caption:
             base_caption = f"{base_caption}\n\n🔗 {article.url}"
         caption = f"{base_caption}\n\n{' '.join(hashtags)}".strip()
