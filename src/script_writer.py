@@ -284,12 +284,12 @@ def build_default_dialogue_from_segments(
         elif ctype == "grid":
             card_data = {
                 "eyebrow": label,
-                "title": "Snapshot",
+                "title": "Story Snapshot",
                 "tiles": [
-                    {"label": "CATEGORY", "value": _truncate(category.upper(), 16), "color": "#2dd4bf"},
-                    {"label": "REGION", "value": _truncate(region.upper(), 16), "color": "#f59e0b"},
-                    {"label": "SOURCE", "value": _truncate(source, 16), "color": "#818cf8"},
-                    {"label": "STATUS", "value": "LIVE BRIEF", "color": "#22c55e"},
+                    {"label": "TOPIC", "value": _truncate(category.upper(), 18), "color": "#2dd4bf"},
+                    {"label": "REGION", "value": _truncate(region.upper(), 18), "color": "#f59e0b"},
+                    {"label": "REPORTED BY", "value": _truncate(source, 18), "color": "#818cf8"},
+                    {"label": "DATE", "value": _truncate(short_date, 18), "color": "#22c55e"},
                 ],
             }
         elif ctype == "checklist":
@@ -300,23 +300,21 @@ def build_default_dialogue_from_segments(
             }
         elif ctype == "verify":
             card_data = {
-                "eyebrow": "VERIFIED BRIEF",
-                "title": f"Checked • {short_date}",
+                "eyebrow": label,
+                "title": "Key Facts",
                 "badges": [
-                    {"label": "SOURCE", "status": _truncate(source.upper(), 14), "color": "#2dd4bf"},
-                    {"label": "DATE", "status": _truncate(short_date, 14), "color": "#22c55e"},
-                    {"label": "REGION", "status": _truncate(region.upper(), 12), "color": "#f59e0b"},
-                    {"label": "FEED", "status": "DAILY OK", "color": "#818cf8"},
+                    {"label": "SOURCE", "status": _truncate(source.upper(), 16), "color": "#2dd4bf"},
+                    {"label": "PUBLISHED", "status": _truncate(short_date, 16), "color": "#22c55e"},
+                    {"label": "TOPIC", "status": _truncate(category.upper(), 16), "color": "#f59e0b"},
+                    {"label": "REGION", "status": _truncate(region.upper(), 16), "color": "#818cf8"},
                 ],
-                "days": [1, 1, 1, 1, 1, 1, 1],
             }
         else:  # cta
             card_data = {
-                "eyebrow": "SAVE THIS BRIEF",
+                "eyebrow": "KEY TAKEAWAY",
                 "title": _truncate(display_name, 30),
                 "subtitle": _truncate(seg_text, 120),
                 "cta_label": f"Follow {handle}",
-                "badge_label": "Bookmarked",
             }
         dialogue.append(
             {
@@ -429,7 +427,7 @@ def _try_gemini_script(
         "You are scripting an upbeat, high-retention 30–40 second vertical Reel / YouTube Short "
         "styled as a friendly low-poly 3D studio chat between two characters:\n"
         "- \"dev\": a curious, energetic young software developer in a mustard hoodie.\n"
-        "- \"orb\": Bujji, a sleek pearl-white futuristic AI companion orb who drops crisp facts, numbers, and takeaways.\n\n"
+        "- \"orb\": Bujji, a sleek futuristic AI companion orb who answers crisply with facts, numbers, and takeaways.\n\n"
         f"Channel: {display_name} ({handle})\n"
         f"Region: {article.region} | Source: {article.source} | Category: {article.category}\n"
         f"Published Date: {published_date_ist}\n"
@@ -437,25 +435,31 @@ def _try_gemini_script(
         f"Full Article Details: {article.summary[:3500]}\n\n"
         "Rules:\n"
         "- Write 6 short, natural back-and-forth turns (10–20 words per turn) alternating dev and orb.\n"
+        "- Turn 0 (dev) MUST open with a natural, dynamic, story-specific question addressing Bujji — for example:\n"
+        "  \"Hey Bujji, I heard Zepto has a new IPO update — what's happening?\" or\n"
+        "  \"Hey Bujji, did OpenAI really just drop a new model? Tell me the numbers!\"\n"
+        "  Vary the phrasing naturally to match THIS exact story (never sound robotic or read the press release headline word-for-word).\n"
+        "- Turn 1 (orb) answers directly and energetically with the core facts/numbers.\n"
         "- Total spoken length should land around 30–40 seconds.\n"
         "- Include real numbers, model names, benchmarks, counts, or company names from the details above. NEVER invent facts.\n"
         "- Zero emojis or hashtags inside spoken text.\n"
-        "- Final turn ends with a quick comment question + save/follow CTA.\n\n"
+        "- Final turn ends with a quick comment question + follow CTA.\n"
+        "- On-screen cards: ONLY put information directly related to this tech story! NEVER write \"BUJJI AI\", \"DEV\", \"LIVE BRIEF\", \"DAILY OK\", \"FEED\", or generic placeholder fields on any card.\n\n"
         "Return ONLY valid JSON with keys:\n"
         '- "headline": ultra-catchy scroll-stopping title (5–9 punchy words, max 60 chars)\n'
         '- "dialogue": array of 6 objects, each with:\n'
         '    - "speaker": "dev" or "orb"\n'
         '    - "text": ON-SCREEN caption text (symbols like $, %, ₹, AI, API allowed)\n'
         '    - "tts_text": SPOKEN version with ZERO special symbols (spell out dollars, percent, crores, acronyms naturally)\n'
-        '    - "label": 2–3 word uppercase badge (e.g. "BREAKING", "THE STATS", "KEY FEATURES", "VERIFIED", "SAVE THIS")\n'
+        '    - "label": 2–3 word uppercase story badge (e.g. "ZEPTO IPO", "THE INVESTORS", "IPO MATH", "KEY NUMBERS", "YOUR TAKE")\n'
         '    - "camera": "wide", "dev", or "orb" (start and end with "wide"; zoom on the active speaker in between)\n'
         '    - "card_type": one of "hero" (turn 0), "grid" (turn 1), "checklist" (turn 2), "verify" (turn 3), "checklist" (turn 4), "cta" (turn 5)\n'
-        '    - "card_data": matching object:\n'
+        '    - "card_data": matching object (ONLY real story-specific facts — no filler):\n'
         '        - hero: {"eyebrow":"...","title":"...","metric":"short bold stat","subtitle":"...","progress":0.8}\n'
-        '        - grid: {"eyebrow":"...","title":"...","tiles":[{"label":"...","value":"...","color":"#2dd4bf"} (4 tiles)]}\n'
-        '        - checklist: {"eyebrow":"...","title":"...","items":["short point 1","short point 2","short point 3"]}\n'
-        '        - verify: {"eyebrow":"VERIFIED","title":"...","badges":[{"label":"...","status":"...","color":"#22c55e"} (4 badges)],"days":[1,1,1,1,1,1,1]}\n'
-        '        - cta: {"eyebrow":"BOOKMARK THIS","title":"...","subtitle":"short prompt","cta_label":"Follow ' + handle + '","badge_label":"Bookmarked"}\n'
+        '        - grid: {"eyebrow":"...","title":"...","tiles":[{"label":"...","value":"...","color":"#2dd4bf"} (4 story-specific tiles)]}\n'
+        '        - checklist: {"eyebrow":"...","title":"...","items":["short story point 1","short story point 2","short story point 3"]}\n'
+        '        - verify: {"eyebrow":"...","title":"...","badges":[{"label":"...","status":"...","color":"#22c55e"} (4 story-specific stat/fact badges)]}\n'
+        '        - cta: {"eyebrow":"YOUR TAKE","title":"...","subtitle":"short story question","cta_label":"Follow ' + handle + '"}\n'
         '- "caption": complete formatted Instagram caption (450–700 chars, full summary, interactive question, source credit, date — DO NOT include hashtags inside caption)\n'
         '- "hashtags": array of 16–22 high-reach Instagram Reels hashtags starting with #\n'
         '- "yt_hashtags": array of 8–12 YouTube Shorts hashtags starting with # (start with #Shorts #YouTubeShorts #TechShorts #AIShorts)\n'
@@ -599,9 +603,10 @@ def build_reel_script(article: Article, config: dict[str, Any]) -> ReelScript:
     if not fact_sentences:
         fact_sentences = sentences
 
-    # Build a crisp upbeat 5-turn Dev + Bujji orb fallback dialogue
+    # Build a crisp upbeat 5-turn Dev + orb fallback dialogue opening with a question to Bujji
+    clean_title_q = article.title.rstrip(".!? ")
     hook_dev = _sanitize_for_tts(
-        f"Wait, did you see this? {article.title}.",
+        f"Hey Bujji, I heard {clean_title_q}. What's the full story?",
         handle=handle,
         display_name=display_name,
     )

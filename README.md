@@ -19,14 +19,14 @@ flowchart LR
 - **Global tech coverage out of the box:** AI model releases, benchmarks, Silicon Valley startups, **India tech** (Inc42, YourStory, ET Tech), **China tech** (SCMP Tech, TechNode), and **AI layoffs / voluntary exit plans**.
 - **Duplicate-free:** Tracks every published URL in `data/posted.json` and commits updates automatically after each live post.
 - **Upbeat two-speaker AI scripts:** Uses **Gemini (`GEMINI_API_KEY`)** to craft punchy ~30–40 s dialogues between the **Dev** and **Bujji AI orb**, plus structured overlay cards, interactive comment questions, and high-reach hashtags (falls back cleanly to rule-based RSS dialogue if no key is set). Supports `DEV:` / `ORB:` prefixes in `CUSTOM_SCRIPT`.
-- **Dual neural voiceovers (never IP-blocked):** Uses **`kokoro-onnx`** offline in GitHub Actions with distinct voices (`dev_voice: am_michael`, `orb_voice: af_heart`), plus `edge-tts` / `gTTS` backups and `loudnorm` mastering (`-14 LUFS`).
+- **Dual neural voiceovers (never IP-blocked):** Uses **`kokoro-onnx`** offline in GitHub Actions with distinct voices (`dev_voice: am_puck`, `orb_voice: af_heart`), plus `edge-tts` / `gTTS` backups and `loudnorm` mastering (`-14 LUFS`).
 - **True 60 fps Low-Poly 3D Dev + Bujji/Jarvis Orb style (`engine: "lowpoly"`):**
   - Pixel-locked 4-frame assets in `assets/lowpoly/` (`frame_closed.png`, `frame_half.png`, `frame_open.png`, `frame_blink.png` + `scene_meta.json`)
   - Zero-blur **Dev lip sync** (`CLOSED → HALF → OPEN`) via tight feathered mouth ellipse driven by 60 fps RMS envelope (attack `0.20`, release `0.11`, 5-tap moving average)
   - Independent smoothstep **Dev eye blinks** (~0.28 s every ~3.8 s) masked strictly behind glasses frames
   - Live **Orb visor synthesis**: clears baked-in static waveform with sampled dark visor RGB, renders centered 9-bar glowing cyan audio-reactive waveform (settling to a calm flat cyan line when quiet), plus smooth oval-eye blinks every ~3.5 s
   - Zero audio-driven camera bob; sub-pixel bicubic `EXTENT` zooms only (`wide 1.00→1.025`, `dev 1.48→1.52`, `orb 1.56→1.60`)
-  - Floating dark macOS-style cards in the upper third (`hero`, `grid`, `checklist`, `verify`, `cta + Bookmarked badge`) using the `#12161c / #0c0f15 / #3a4852 / #2dd4bf / #98f5fa` palette
+  - Clean story-focused dark macOS-style cards in the upper third (`hero`, `grid`, `checklist`, `verify`, `cta`) using the `#12161c / #0c0f15 / #3a4852 / #2dd4bf / #98f5fa` palette
   - Centered ~41 px crisp serif subtitles with soft black drop shadow near the bottom
   - Legacy `engine: "html"` and `engine: "pillow"` modes remain available in `config.json`
 - **Auto-pruned public hosting:** Uploads rendered MP4s to **GitHub Releases** and removes releases older than 7 days (or uses **Cloudinary** for private repos).

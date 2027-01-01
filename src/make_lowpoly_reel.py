@@ -202,10 +202,10 @@ def _synthesize_speaker_turn(
         e_voice = vcfg.get("orb_edge_voice", "en-US-AriaNeural")
         e_rate = "+8%"
     else:
-        k_voice = vcfg.get("dev_voice", "am_michael")
-        k_speed = float(vcfg.get("dev_speed", 1.12))
-        e_voice = vcfg.get("dev_edge_voice", "en-US-AndrewNeural")
-        e_rate = "+6%"
+        k_voice = vcfg.get("dev_voice", "am_puck")
+        k_speed = float(vcfg.get("dev_speed", 1.15))
+        e_voice = vcfg.get("dev_edge_voice", "en-US-BrianNeural")
+        e_rate = "+8%"
 
     if kokoro is not None:
         try:
@@ -627,9 +627,10 @@ def _render_macos_card(
         items = list(data.get("items") or [])[:4]
         card_h = 152 + max(2, len(items)) * 62
     elif ctype == "verify":
-        card_h = 392
+        card_h = 320
     else:  # cta
-        card_h = 344
+        has_badge = bool(str(data.get("badge_label") or "").strip())
+        card_h = 344 if has_badge else 296
 
     layer = Image.new("RGBA", (canvas_w, card_y + card_h + 70), (0, 0, 0, 0))
 
@@ -679,21 +680,10 @@ def _render_macos_card(
     f_body = _load_sans(24, "medium")
     f_small = _load_sans(20, "bold")
 
-    # Center window eyebrow label
-    eyebrow = str(data.get("eyebrow") or turn.label or "TECH BRIEF").upper()
+    # Center window eyebrow label (story-focused only — no BUJJI AI / DEV badge clutter)
+    eyebrow = str(data.get("eyebrow") or turn.label or "TECH UPDATE").upper()
     eb = d.textbbox((0, 0), eyebrow, font=f_eyebrow)
     d.text((card_x + (card_w - (eb[2] - eb[0])) // 2, card_y + 16), eyebrow, font=f_eyebrow, fill=(*muted_rgb, 235))
-
-    # Active speaker badge pill (top-right inside header)
-    spk_label = "BUJJI AI" if turn.speaker == "orb" else "DEV"
-    spk_color = cyan_rgb if turn.speaker == "orb" else amber_rgb
-    sb = d.textbbox((0, 0), spk_label, font=f_small)
-    sw = sb[2] - sb[0] + 40
-    sx0 = card_x + card_w - 22 - sw
-    sy0 = card_y + 12
-    d.rounded_rectangle([(sx0, sy0), (sx0 + sw, sy0 + 30)], radius=15, fill=(*inset_rgb, 235), outline=(*spk_color, 180), width=1)
-    d.ellipse([(sx0 + 12, sy0 + 10), (sx0 + 22, sy0 + 20)], fill=(*spk_color, 255))
-    d.text((sx0 + 30, sy0 + 4), spk_label, font=f_small, fill=(*text_rgb, 245))
 
     # Hairline separator under window bar
     d.line([(card_x + 1, card_y + header_h), (card_x + card_w - 1, card_y + header_h)], fill=(*border_rgb, 145), width=1)
@@ -703,15 +693,18 @@ def _render_macos_card(
     inner_w = card_w - pad * 2
 
     if ctype == "hero":
-        metric = str(data.get("metric") or "LIVE BRIEF").upper()
-        mb = d.textbbox((0, 0), metric, font=f_small)
-        mw = mb[2] - mb[0] + 28
-        d.rounded_rectangle([(bx, by), (bx + mw, by + 34)], radius=10, fill=(*teal_rgb, 36), outline=(*teal_rgb, 200), width=1)
-        d.text((bx + 14, by + 6), metric, font=f_small, fill=(*cyan_rgb, 255))
+        metric = str(data.get("metric") or "").upper()
+        title_y = by
+        if metric:
+            mb = d.textbbox((0, 0), metric, font=f_small)
+            mw = mb[2] - mb[0] + 28
+            d.rounded_rectangle([(bx, by), (bx + mw, by + 34)], radius=10, fill=(*teal_rgb, 36), outline=(*teal_rgb, 200), width=1)
+            d.text((bx + 14, by + 6), metric, font=f_small, fill=(*cyan_rgb, 255))
+            title_y = by + 50
 
         title = str(data.get("title") or turn.label)
         t_lines = _wrap_text(d, title, f_title, inner_w, max_lines=2)
-        ty = by + 50
+        ty = title_y
         for ln in t_lines:
             d.text((bx, ty), ln, font=f_title, fill=(*text_rgb, 255))
             ty += 46
@@ -727,8 +720,6 @@ def _render_macos_card(
         title = str(data.get("title") or "Key Stats")
         d.text((bx, by - 4), title, font=_load_sans(32, "extrabold"), fill=(*text_rgb, 255))
         tiles = list(data.get("tiles") or [])[:4]
-        while len(tiles) < 4:
-            tiles.append({"label": "SIGNAL", "value": "ACTIVE", "color": "#2dd4bf"})
         gap = 18
         tw = (inner_w - gap) // 2
         th = 104
@@ -742,7 +733,7 @@ def _render_macos_card(
             tc = _hex_to_rgb(tile.get("color", "")) if str(tile.get("color", "")).startswith("#") else accent_cycle[ti % 4]
             d.rounded_rectangle([(tx, ty), (tx + tw, ty + th)], radius=16, fill=(*inset_rgb, 245), outline=(*border_rgb, 175), width=1)
             d.rounded_rectangle([(tx, ty + 18), (tx + 5, ty + th - 18)], radius=3, fill=(*tc, 255))
-            d.text((tx + 22, ty + 18), str(tile.get("label", "")).upper()[:18], font=f_small, fill=(*muted_rgb, 225))
+            d.text((tx + 22, ty + 18), str(tile.get("label", "")).upper()[:20], font=f_small, fill=(*muted_rgb, 225))
             val_lines = _wrap_text(d, str(tile.get("value", "")), _load_sans(28, "extrabold"), tw - 36, max_lines=1)
             d.text((tx + 22, ty + 50), val_lines[0] if val_lines else "", font=_load_sans(28, "extrabold"), fill=(*text_rgb, 255))
 
@@ -763,58 +754,42 @@ def _render_macos_card(
             iy += 62
 
     elif ctype == "verify":
-        title = str(data.get("title") or "Verified Daily")
+        title = str(data.get("title") or "Key Facts")
         d.text((bx, by - 4), title, font=_load_sans(32, "extrabold"), fill=(*text_rgb, 255))
         badges = list(data.get("badges") or [])[:4]
-        while len(badges) < 4:
-            badges.append({"label": "CHECK", "status": "OK", "color": "#22c55e"})
         gap = 14
         tw = (inner_w - gap) // 2
-        th = 76
+        th = 78
         gy0 = by + 48
+        accent_cycle = [teal_rgb, green_rgb, amber_rgb, purple_rgb]
         for bi, b in enumerate(badges):
             col = bi % 2
             row = bi // 2
             tx = bx + col * (tw + gap)
             ty = gy0 + row * (th + gap)
-            bc = _hex_to_rgb(b["color"]) if str(b.get("color", "")).startswith("#") else green_rgb
+            bc = _hex_to_rgb(b["color"]) if str(b.get("color", "")).startswith("#") else accent_cycle[bi % 4]
             d.rounded_rectangle([(tx, ty), (tx + tw, ty + th)], radius=14, fill=(*inset_rgb, 245), outline=(*border_rgb, 165), width=1)
-            d.ellipse([(tx + 18, ty + 29), (tx + 34, ty + 45)], fill=(*bc, 255))
-            d.text((tx + 46, ty + 14), str(b.get("label", "")).upper()[:16], font=_load_sans(17, "bold"), fill=(*muted_rgb, 225))
-            d.text((tx + 46, ty + 38), str(b.get("status", ""))[:18], font=_load_sans(22, "extrabold"), fill=(*text_rgb, 255))
+            d.ellipse([(tx + 18, ty + 30), (tx + 34, ty + 46)], fill=(*bc, 255))
+            d.text((tx + 46, ty + 14), str(b.get("label", "")).upper()[:18], font=_load_sans(17, "bold"), fill=(*muted_rgb, 225))
+            d.text((tx + 46, ty + 39), str(b.get("status", ""))[:20], font=_load_sans(22, "extrabold"), fill=(*text_rgb, 255))
 
-        # 7-day verification bar strip at bottom
-        days = list(data.get("days") or [1, 1, 1, 1, 1, 1, 1])[:7]
-        day_labels = ["M", "T", "W", "T", "F", "S", "S"]
-        dy = gy0 + 2 * (th + gap) + 12
-        d_gap = 12
-        dw = (inner_w - d_gap * 6) // 7
-        for di in range(7):
-            dx = bx + di * (dw + d_gap)
-            ok = bool(days[di]) if di < len(days) else True
-            fill_c = (*green_rgb, 48) if ok else (*inset_rgb, 220)
-            out_c = (*green_rgb, 220) if ok else (*border_rgb, 130)
-            d.rounded_rectangle([(dx, dy), (dx + dw, dy + 46)], radius=10, fill=fill_c, outline=out_c, width=1)
-            lbl = day_labels[di]
-            lb = d.textbbox((0, 0), lbl, font=f_small)
-            d.text((dx + (dw - (lb[2] - lb[0])) // 2, dy + 11), lbl, font=f_small, fill=(*(cyan_rgb if ok else muted_rgb), 250))
-
-    else:  # cta + Bookmarked badge
-        # Bookmarked badge pill
-        badge_txt = str(data.get("badge_label") or "Bookmarked")
-        bb = d.textbbox((0, 0), badge_txt, font=f_small)
-        bw = bb[2] - bb[0] + 54
-        d.rounded_rectangle([(bx, by), (bx + bw, by + 38)], radius=19, fill=(*green_rgb, 38), outline=(*green_rgb, 225), width=2)
-        # Mini bookmark glyph
-        d.polygon([(bx + 18, by + 10), (bx + 32, by + 10), (bx + 32, by + 29), (bx + 25, by + 23), (bx + 18, by + 29)], fill=(*green_rgb, 255))
-        d.text((bx + 42, by + 7), badge_txt, font=f_small, fill=(*text_rgb, 255))
+    else:  # clean story CTA card (optional badge only when explicitly requested)
+        badge_txt = str(data.get("badge_label") or "").strip()
+        content_y = by
+        if badge_txt:
+            bb = d.textbbox((0, 0), badge_txt, font=f_small)
+            bw = bb[2] - bb[0] + 54
+            d.rounded_rectangle([(bx, by), (bx + bw, by + 38)], radius=19, fill=(*green_rgb, 38), outline=(*green_rgb, 225), width=2)
+            d.polygon([(bx + 18, by + 10), (bx + 32, by + 10), (bx + 32, by + 29), (bx + 25, by + 23), (bx + 18, by + 29)], fill=(*green_rgb, 255))
+            d.text((bx + 42, by + 7), badge_txt, font=f_small, fill=(*text_rgb, 255))
+            content_y = by + 54
 
         title = str(data.get("title") or handle)
-        d.text((bx, by + 54), title, font=_load_sans(40, "extrabold"), fill=(*text_rgb, 255))
+        d.text((bx, content_y), title, font=_load_sans(40, "extrabold"), fill=(*text_rgb, 255))
 
-        sub = str(data.get("subtitle") or "Save this brief & drop your take below.")
+        sub = str(data.get("subtitle") or "Drop your take below.")
         s_lines = _wrap_text(d, sub, f_body, inner_w, max_lines=2)
-        sy = by + 108
+        sy = content_y + 54
         for ln in s_lines:
             d.text((bx, sy), ln, font=f_body, fill=(*muted_rgb, 240))
             sy += 32
@@ -823,7 +798,7 @@ def _render_macos_card(
         cta_lbl = str(data.get("cta_label") or f"Follow {handle}")
         cb = d.textbbox((0, 0), cta_lbl, font=f_med)
         cw = cb[2] - cb[0] + 72
-        cy_btn = card_y + card_h - 86
+        cy_btn = card_y + card_h - 84
         d.rounded_rectangle([(bx, cy_btn), (bx + cw, cy_btn + 56)], radius=28, fill=(*teal_rgb, 255))
         d.text((bx + 36, cy_btn + 13), cta_lbl, font=f_med, fill=(*inset_rgb, 255))
 
