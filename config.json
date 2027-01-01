@@ -5,27 +5,46 @@
     "monogram": "VGT",
     "tagline": "latest tech & AI briefs.",
     "logo_path": "assets/logo.jpg",
-    "accent_color": "#22D3EE",
-    "secondary_accent": "#6366F1",
-    "background_top": "#070A12",
-    "background_bottom": "#0E1424"
+    "accent_color": "#2dd4bf",
+    "secondary_accent": "#818cf8",
+    "background_top": "#12161c",
+    "background_bottom": "#0c0f15"
   },
   "ai": {
     "gemini_model": "gemini-3.5-flash-lite"
   },
   "video": {
-    "engine": "html",
+    "engine": "lowpoly",
+    "lowpoly_dir": "assets/lowpoly",
     "html_fps": 20,
     "width": 1080,
     "height": 1920,
-    "fps": 30,
+    "fps": 60,
     "tts_engine": "kokoro",
-    "kokoro_voice": "af_heart",
-    "kokoro_speed": 1.18,
+    "kokoro_voice": "am_michael",
+    "kokoro_speed": 1.12,
+    "dev_voice": "am_michael",
+    "dev_speed": 1.12,
+    "dev_edge_voice": "en-US-AndrewNeural",
+    "orb_voice": "af_heart",
+    "orb_speed": 1.16,
+    "orb_edge_voice": "en-US-AriaNeural",
     "edge_voice": "en-US-AndrewNeural",
     "min_slide_seconds": 3.8,
     "outro_seconds": 2.9,
-    "max_duration_seconds": 65
+    "max_duration_seconds": 65,
+    "ui_palette": {
+      "card": "#12161c",
+      "inset": "#0c0f15",
+      "border": "#3a4852",
+      "teal": "#2dd4bf",
+      "cyan": "#98f5fa",
+      "amber": "#f59e0b",
+      "green": "#22c55e",
+      "purple": "#818cf8",
+      "text": "#f8f5ee",
+      "muted": "#b6bec6"
+    }
   },
   "news": {
     "max_article_age_hours": 14,

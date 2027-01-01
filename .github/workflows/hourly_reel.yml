@@ -89,8 +89,11 @@ jobs:
       - name: Install Python dependencies
         run: |
           pip install -r requirements.txt
-          pip install playwright
-          python -m playwright install --with-deps chromium
+          ENGINE=$(python -c "import json; print(json.load(open('config.json')).get('video',{}).get('engine','lowpoly'))")
+          if [ "$ENGINE" = "html" ]; then
+            pip install playwright
+            python -m playwright install --with-deps chromium
+          fi
 
       - name: Run Reel pipeline
         env:

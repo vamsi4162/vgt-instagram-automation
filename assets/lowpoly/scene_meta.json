@@ -1,0 +1,88 @@
+{
+  "canvas_size": [
+    1080,
+    1920
+  ],
+  "frames": {
+    "closed": "frame_closed.png",
+    "half": "frame_half.png",
+    "open": "frame_open.png",
+    "blink": "frame_blink.png"
+  },
+  "dev_mouth_mask": {
+    "cx": 401.0,
+    "cy": 1154.0,
+    "rx": 46.0,
+    "ry": 27.0,
+    "blur": 4.5
+  },
+  "dev_eye_masks": [
+    {
+      "cx": 382.0,
+      "cy": 1069.0,
+      "rx": 23.0,
+      "ry": 21.0,
+      "blur": 3.0
+    },
+    {
+      "cx": 453.0,
+      "cy": 1069.0,
+      "rx": 18.0,
+      "ry": 20.0,
+      "blur": 3.0
+    }
+  ],
+  "orb": {
+    "visor_glass_rgb": [
+      22,
+      31,
+      34
+    ],
+    "waveform_clear_box": [
+      682,
+      995,
+      761,
+      1029
+    ],
+    "waveform_center": [
+      721.5,
+      1012.0
+    ],
+    "waveform_width": 66,
+    "waveform_max_height": 26,
+    "eyes": [
+      {
+        "cx": 669.0,
+        "cy": 961.0,
+        "rx": 17.0,
+        "ry": 31.0
+      },
+      {
+        "cx": 774.0,
+        "cy": 954.5,
+        "rx": 22.0,
+        "ry": 32.5
+      }
+    ]
+  },
+  "cameras": {
+    "wide": {
+      "zoom_start": 1.0,
+      "zoom_end": 1.025,
+      "cx": 0.5,
+      "cy": 0.5
+    },
+    "dev": {
+      "zoom_start": 1.48,
+      "zoom_end": 1.52,
+      "cx": 0.36,
+      "cy": 0.54
+    },
+    "orb": {
+      "zoom_start": 1.56,
+      "zoom_end": 1.6,
+      "cx": 0.68,
+      "cy": 0.49
+    }
+  }
+}
