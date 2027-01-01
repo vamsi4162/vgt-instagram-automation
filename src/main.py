@@ -143,10 +143,14 @@ def main() -> int:
             region="GLOBAL",
             score=100.0,
         )
-        hashtags = list(config.get("instagram", {}).get("default_hashtags", []))[:26]
+        from script_writer import _dedupe_hashtags
         brand_tag = config.get("instagram", {}).get("brand_hashtag", "")
-        if brand_tag and brand_tag not in hashtags:
-            hashtags.append(brand_tag)
+        hashtags = _dedupe_hashtags(
+            [brand_tag] if brand_tag else [],
+            list(config.get("instagram", {}).get("default_hashtags", [])),
+            brand_tag,
+            max_tags=5,
+        )
         caption = f"{headline}\n\n" + "\n\n".join(clean_segs) + "\n\n" + " ".join(hashtags)
         pub_ist = format_news_date_ist(now_iso)
         fact_labels = ["KEY UPDATE"] * len(clean_segs)

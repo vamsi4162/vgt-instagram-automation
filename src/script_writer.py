@@ -118,7 +118,12 @@ def _sanitize_for_tts(text: str, handle: str = "@vgtechnews", display_name: str 
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _dedupe_hashtags(raw_tags: list[str], fallback: list[str], brand_tag: str) -> list[str]:
+def _dedupe_hashtags(
+    raw_tags: list[str],
+    fallback: list[str],
+    brand_tag: str,
+    max_tags: int = 5,
+) -> list[str]:
     cleaned: list[str] = []
     seen: set[str] = set()
     for tag in [*raw_tags, *fallback, brand_tag]:
@@ -135,12 +140,12 @@ def _dedupe_hashtags(raw_tags: list[str], fallback: list[str], brand_tag: str) -
             continue
         seen.add(low)
         cleaned.append(t)
-        if len(cleaned) >= 28:
+        if len(cleaned) >= max_tags:
             break
     return cleaned
 
 
-def _build_hashtags(article: Article, config: dict[str, Any]) -> list[str]:
+def _build_hashtags(article: Article, config: dict[str, Any], max_tags: int = 5) -> list[str]:
     defaults = config["instagram"]["default_hashtags"]
     brand_tag = config["instagram"].get("brand_hashtag", "")
     blob = f" {article.title.lower()} {article.summary[:500].lower()} "
@@ -194,7 +199,7 @@ def _build_hashtags(article: Article, config: dict[str, Any]) -> list[str]:
     elif article.region == "CHINA":
         dynamic.extend(["#ChinaTech", "#AsiaTech"])
 
-    return _dedupe_hashtags([*dynamic, *defaults], defaults, brand_tag)
+    return _dedupe_hashtags([*dynamic, *defaults], defaults, brand_tag, max_tags=max_tags)
 
 
 def _infer_card_sequence(count: int) -> list[str]:
@@ -461,7 +466,7 @@ def _try_gemini_script(
         '        - verify: {"eyebrow":"...","title":"...","badges":[{"label":"...","status":"...","color":"#22c55e"} (4 story-specific stat/fact badges)]}\n'
         '        - cta: {"eyebrow":"YOUR TAKE","title":"...","subtitle":"short story question","cta_label":"Follow ' + handle + '"}\n'
         '- "caption": complete formatted Instagram caption (450–700 chars, full summary, interactive question, source credit, date — DO NOT include hashtags inside caption)\n'
-        '- "hashtags": array of 16–22 high-reach Instagram Reels hashtags starting with #\n'
+        '- "hashtags": array of EXACTLY 5 Instagram hashtags starting with # that are MOST directly relevant to this specific video/story (company, product/model, topic, industry/region — NO generic filler like #Reels #ExplorePage #ViralReels #InstaGrowth #PostMore)\n'
         '- "yt_hashtags": array of 8–12 YouTube Shorts hashtags starting with # (start with #Shorts #YouTubeShorts #TechShorts #AIShorts)\n'
         '- "theme": one of "cyber", "crimson", "emerald", "amber", "violet"\n'
         '- "music_mood": one of "tech", "tense", "upbeat", "cinematic", "chill"\n'
@@ -531,17 +536,30 @@ def _try_gemini_script(
                 tts_segments=tts_segments,
             )
 
-        ai_tags = parsed.get("hashtags", [])
+        generic_ig_filler = {
+            "#reels", "#instagramreels", "#techreels", "#explorepage",
+            "#viralreels", "#viralcontent", "#trendingnow", "#instagrowth",
+            "#growoninstagram", "#instaboost", "#socialmediagrowth", "#igdaily",
+            "#iggrowthtips", "#contentcreators", "#instagramtips", "#reelsgrowth",
+            "#postmore", "#engagementboost", "#smallcreator", "#viral", "#fyp",
+        }
+        raw_ai_tags = [str(h).strip() for h in (parsed.get("hashtags") or [])]
+        focused_ai_tags = [
+            h for h in raw_ai_tags
+            if (h if h.startswith("#") else f"#{h}").lower() not in generic_ig_filler
+        ]
         hashtags = _dedupe_hashtags(
-            [str(h) for h in ai_tags],
-            _build_hashtags(article, config),
+            focused_ai_tags,
+            _build_hashtags(article, config, max_tags=5),
             brand_tag,
+            max_tags=5,
         )
         ai_yt_tags = parsed.get("yt_hashtags", [])
         yt_hashtags = _dedupe_hashtags(
             [str(h) for h in ai_yt_tags],
             ["#Shorts", "#YouTubeShorts", "#TechShorts", "#AIShorts", "#TechNews"],
             brand_tag,
+            max_tags=12,
         ) if isinstance(ai_yt_tags, list) and ai_yt_tags else None
         raw_caption = str(parsed.get("caption", "")).strip()
         # Strip any hashtag-only lines or trailing hashtag blocks Gemini may have embedded
