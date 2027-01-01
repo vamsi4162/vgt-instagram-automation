@@ -110,12 +110,26 @@ def main() -> int:
         script = build_reel_script(article, config)
     elif custom_script:
         import re
-        from script_writer import ReelScript, format_news_date_ist
+        from script_writer import ReelScript, build_default_dialogue_from_segments, format_news_date_ist
 
         paragraphs = [p.strip() for p in re.split(r"\n\s*\n", custom_script) if p.strip()]
         if not paragraphs:
             paragraphs = [custom_script]
-        headline = custom_title or paragraphs[0][:90]
+
+        # Support optional "DEV: ..." / "ORB: ..." speaker prefixes for two-speaker scripts
+        clean_segs: list[str] = []
+        speakers: list[str] = []
+        for idx, p in enumerate(paragraphs):
+            m = re.match(r"^(DEV|ORB|BUJJI|AI|JARVIS)\s*:\s*(.+)$", p, flags=re.IGNORECASE | re.DOTALL)
+            if m:
+                raw_sp = m.group(1).lower()
+                speakers.append("orb" if raw_sp in ("orb", "bujji", "ai", "jarvis") else "dev")
+                clean_segs.append(re.sub(r"\s+", " ", m.group(2)).strip())
+            else:
+                speakers.append("dev" if idx % 2 == 0 else "orb")
+                clean_segs.append(re.sub(r"\s+", " ", p).strip())
+
+        headline = custom_title or clean_segs[0][:90]
         now_iso = datetime.now(timezone.utc).isoformat()
         article = Article(
             title=headline,
@@ -124,26 +138,46 @@ def main() -> int:
             category="AI & MODELS",
             published_iso=now_iso,
             age_hours=0.0,
-            summary=" ".join(paragraphs),
+            summary=" ".join(clean_segs),
             image_url=None,
             region="GLOBAL",
             score=100.0,
         )
-        hashtags = list(config.get("instagram", {}).get("default_hashtags", []))[:26]
+        from script_writer import _dedupe_hashtags
         brand_tag = config.get("instagram", {}).get("brand_hashtag", "")
-        if brand_tag and brand_tag not in hashtags:
-            hashtags.append(brand_tag)
-        caption = f"{headline}\n\n" + "\n\n".join(paragraphs) + "\n\n" + " ".join(hashtags)
+        hashtags = _dedupe_hashtags(
+            [brand_tag] if brand_tag else [],
+            list(config.get("instagram", {}).get("default_hashtags", [])),
+            brand_tag,
+            max_tags=5,
+        )
+        caption = f"{headline}\n\n" + "\n\n".join(clean_segs) + "\n\n" + " ".join(hashtags)
+        pub_ist = format_news_date_ist(now_iso)
+        fact_labels = ["KEY UPDATE"] * len(clean_segs)
+        dialogue = build_default_dialogue_from_segments(
+            headline=headline,
+            segments=clean_segs,
+            fact_labels=fact_labels,
+            source=article.source,
+            category=article.category,
+            region=article.region,
+            published_date_ist=pub_ist,
+            handle=config.get("brand", {}).get("handle", "@vgtechnews"),
+            display_name=config.get("brand", {}).get("display_name", "VG Tech News"),
+            tts_segments=clean_segs,
+            speakers=speakers,
+        )
         script = ReelScript(
             headline=headline,
-            segments=paragraphs,
-            fact_labels=["KEY UPDATE"] * len(paragraphs),
-            voiceover=" ".join(paragraphs),
+            segments=clean_segs,
+            fact_labels=fact_labels,
+            voiceover=" ".join(clean_segs),
             caption=caption[:2150],
             hashtags=hashtags,
-            published_date_ist=format_news_date_ist(now_iso),
+            published_date_ist=pub_ist,
+            dialogue=dialogue,
         )
-        print(f"[main] Using one-off custom script: {headline} ({len(paragraphs)} segments)")
+        print(f"[main] Using one-off custom dialogue: {headline} ({len(clean_segs)} turns)")
     else:
         article = fetch_latest_article(
             config=config,
@@ -160,8 +194,12 @@ def main() -> int:
     )
     (out_dir / "caption.txt").write_text(script.caption, encoding="utf-8")
 
-    engine = config.get("video", {}).get("engine", "pillow")
-    if engine == "html":
+    engine = config.get("video", {}).get("engine", "lowpoly")
+    if engine == "lowpoly":
+        from make_lowpoly_reel import render_lowpoly_reel
+
+        mp4_path = render_lowpoly_reel(article, script, config, out_dir)
+    elif engine == "html":
         if str(ROOT_DIR) not in sys.path:
             sys.path.insert(0, str(ROOT_DIR))
         from renderer_html.render_html import render_html_reel

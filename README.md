@@ -8,8 +8,8 @@ Fork this repository, customize `config.json` with your brand & feeds, add two s
 flowchart LR
     A["RSS Feeds (Global, India, China, AI, Layoffs)"] --> B["Score & Deduplicate (data/posted.json)"]
     B --> C["Gemini AI Script + Interactive CTA + Hashtags"]
-    C --> D["Kokoro Neural TTS + RMS Waveform + Ambient Bed"]
-    D --> E["30fps Smooth Sub-Pixel Video (Pillow + NumPy + FFmpeg)"]
+    C --> D["Dual-Voice Kokoro TTS (Dev + Bujji Orb) + 60fps RMS Envelopes"]
+    D --> E["60fps Low-Poly 3D Compositor (Pillow + NumPy + FFmpeg)"]
     E --> F["Public MP4 Host (GitHub Releases / Cloudinary)"]
     F --> G["Instagram Graph API (REELS publish)"]
     G --> H["Commit posted.json history"]
@@ -18,14 +18,17 @@ flowchart LR
 ## Features
 - **Global tech coverage out of the box:** AI model releases, benchmarks, Silicon Valley startups, **India tech** (Inc42, YourStory, ET Tech), **China tech** (SCMP Tech, TechNode), and **AI layoffs / voluntary exit plans**.
 - **Duplicate-free:** Tracks every published URL in `data/posted.json` and commits updates automatically after each live post.
-- **Creative & interactive AI scripts:** Uses **Gemini (`GEMINI_API_KEY`)** to craft punchy hooks, data-rich bullets, an interactive comment question, and **12–18 high-reach tiered hashtags** (falls back cleanly to rule-based RSS extraction if no key is set).
-- **Real neural voiceover (never IP-blocked):** Uses **`kokoro-onnx` (`am_michael`, quantized INT8)** running locally offline inside GitHub Actions and cached between runs (`gTTS` and `edge-tts` backups included), plus curly-apostrophe normalization and `loudnorm` mastering.
-- **True 30fps smooth video (no static PPT or `zoompan` shake):**
-  - Sub-pixel floating-point camera zoom/drift (`EXTENT` bicubic transform)
-  - Sentence-synced **kinetic word-highlighted captions**
-  - Live **RMS audio waveform equalizer** synced to voiceover amplitude
-  - Soft ducked procedural ambient tech pad (`-27 dB`)
-  - Minimal floating header (no slide bars) + custom logo outro with **published news date**
+- **Upbeat two-speaker AI scripts:** Uses **Gemini (`GEMINI_API_KEY`)** to craft punchy ~30–40 s dialogues between the **Dev** and **Bujji AI orb**, plus structured overlay cards, interactive comment questions, and high-reach hashtags (falls back cleanly to rule-based RSS dialogue if no key is set). Supports `DEV:` / `ORB:` prefixes in `CUSTOM_SCRIPT`.
+- **Dual neural voiceovers (never IP-blocked):** Uses **`kokoro-onnx`** offline in GitHub Actions with distinct voices (`dev_voice: am_puck`, `orb_voice: af_heart`), plus `edge-tts` / `gTTS` backups and `loudnorm` mastering (`-14 LUFS`).
+- **True 60 fps Low-Poly 3D Dev + Bujji/Jarvis Orb style (`engine: "lowpoly"`):**
+  - Pixel-locked 4-frame assets in `assets/lowpoly/` (`frame_closed.png`, `frame_half.png`, `frame_open.png`, `frame_blink.png` + `scene_meta.json`)
+  - Zero-blur **Dev lip sync** (`CLOSED → HALF → OPEN`) via tight feathered mouth ellipse driven by 60 fps RMS envelope (attack `0.20`, release `0.11`, 5-tap moving average)
+  - Independent smoothstep **Dev eye blinks** (~0.28 s every ~3.8 s) masked strictly behind glasses frames
+  - Live **Orb visor synthesis**: clears baked-in static waveform with sampled dark visor RGB, renders centered 9-bar glowing cyan audio-reactive waveform (settling to a calm flat cyan line when quiet), plus smooth oval-eye blinks every ~3.5 s
+  - Zero audio-driven camera bob; sub-pixel bicubic `EXTENT` zooms only (`wide 1.00→1.025`, `dev 1.48→1.52`, `orb 1.56→1.60`)
+  - Clean story-focused dark macOS-style cards in the upper third (`hero`, `grid`, `checklist`, `verify`, `cta`) using the `#12161c / #0c0f15 / #3a4852 / #2dd4bf / #98f5fa` palette
+  - Centered ~41 px crisp serif subtitles with soft black drop shadow near the bottom
+  - Legacy `engine: "html"` and `engine: "pillow"` modes remain available in `config.json`
 - **Auto-pruned public hosting:** Uploads rendered MP4s to **GitHub Releases** and removes releases older than 7 days (or uses **Cloudinary** for private repos).
 
 ---
@@ -34,10 +37,10 @@ flowchart LR
 
 ### 1. Fork & customize `config.json`
 Update these sections inside [`config.json`](config.json):
-- `brand`: your `handle`, `display_name`, `monogram`, `tagline`, optional `logo_path`, and accent colors (`#22D3EE`, `#6366F1`, etc.).
+- `brand`: your `handle`, `display_name`, `monogram`, `tagline`, optional `logo_path`, and accent colors (`#2dd4bf`, `#818cf8`, etc.).
 - `news.feeds`: add or remove any RSS feeds (each feed supports `name`, `category`, `region`, `url`, `priority`).
 - `instagram`: set your `ig_user_id` (or pass via the `IG_USER_ID` secret) and `brand_hashtag`.
-- `video`: change `kokoro_voice` (e.g., `am_michael`, `af_heart`, `af_bella`, `am_adam`), `kokoro_speed`, or `fps`.
+- `video`: choose `engine` (`"lowpoly"`, `"html"`, or `"pillow"`), `fps` (`60`), `dev_voice` / `orb_voice`, `lowpoly_dir`, or tweak `ui_palette`.
 - `ai.gemini_model`: defaults to `gemini-3.5-flash-lite` (overridable via `GEMINI_MODEL` secret).
 
 > **Keep your repo public** for **unlimited free GitHub Actions minutes** and free public GitHub Release MP4 URLs. All API keys and tokens stay **encrypted in Repository Secrets** (never visible to the public). If you prefer a private repo, configure Cloudinary secrets for MP4 hosting.

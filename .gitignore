@@ -9,6 +9,7 @@ fonts/
 *.wav
 *.png
 !assets/carousel/*.png
+!assets/lowpoly/*.png
 .venv/
 venv/
 .DS_Store
