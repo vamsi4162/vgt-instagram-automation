@@ -608,9 +608,7 @@
     <img id="bg-base" src="base_clean.png" alt="" />
     <div id="orb-floor-shadow"></div>
     <div id="dev-pose-layer"></div>
-    <img id="mouth-half" class="face-patch" src="mouth_half.png" alt="" style="opacity:0;" />
-    <img id="mouth-round-o" class="face-patch" src="mouth_round_o.png" alt="" style="opacity:0;" />
-    <img id="mouth-open" class="face-patch" src="mouth_open.png" alt="" style="opacity:0;" />
+    <div id="mouth-rig-layer"></div>
     <div id="chin-shadow"></div>
     <img id="eyes-blink" class="face-patch" src="eyes_blink.png" alt="" style="opacity:0;" />
     <div id="dev-thumbs-layer"></div>
@@ -646,9 +644,7 @@
   root.setAttribute("data-fps", String(DATA.fps));
 
   const cameraEl = document.getElementById("camera");
-  const mouthHalfEl = document.getElementById("mouth-half");
-  const mouthRoundOEl = document.getElementById("mouth-round-o");
-  const mouthOpenEl = document.getElementById("mouth-open");
+  const mouthRigLayer = document.getElementById("mouth-rig-layer");
   const eyesBlinkEl = document.getElementById("eyes-blink");
   const devPoseLayer = document.getElementById("dev-pose-layer");
   const devThumbsLayer = document.getElementById("dev-thumbs-layer");
@@ -670,13 +666,28 @@
   chinShadow.style.width = (mp.w * 0.56) + "px";
   chinShadow.style.height = "22px";
   const hasRoundO = Boolean(DATA.patches.hasRoundO);
-  [mouthHalfEl, mouthRoundOEl, mouthOpenEl].forEach((el) => {
-    el.style.left = mp.x + "px";
-    el.style.top = mp.y + "px";
-    el.style.width = mp.w + "px";
-    el.style.height = mp.h + "px";
+  const mouthStatesMap = DATA.patches.mouthStates || {
+    "2": "mouth_half.png",
+    "7": "mouth_open.png",
+    ...(hasRoundO ? { "5": "mouth_round_o.png" } : {}),
+  };
+  const mouthStateEls = {};
+  Object.entries(mouthStatesMap).forEach(([stateId, src]) => {
+    const img = document.createElement("img");
+    img.src = src;
+    img.className = "face-patch";
+    img.alt = "";
+    img.style.left = mp.x + "px";
+    img.style.top = mp.y + "px";
+    img.style.width = mp.w + "px";
+    img.style.height = mp.h + "px";
+    img.style.opacity = "0";
+    mouthRigLayer.appendChild(img);
+    mouthStateEls[String(stateId)] = img;
   });
-  if (!hasRoundO) mouthRoundOEl.removeAttribute("src");
+  const visemesArr = Array.isArray(DATA.visemes) ? DATA.visemes : null;
+  const CHIN_SHADOW_BY_STATE = { 0: 0, 1: 0.08, 2: 0.15, 3: 0.35, 4: 0.25, 5: 0.35, 6: 0.52, 7: 0.65 };
+  let activeMouthState = -1;
 
   const ep = DATA.patches.eyes;
   eyesBlinkEl.style.left = ep.x + "px";
@@ -941,35 +952,36 @@
     waveEl.style.left = curWC[0] + "px";
     waveEl.style.top = curWC[1] + "px";
 
-    // 2) Pixel-locked 4-state Dev lip sync driven by voice energy + syllable derivative slope
-    const prevD = DATA.devEnv[Math.max(0, fi - 1)] || 0;
-    const nextD = DATA.devEnv[Math.min(DATA.devEnv.length - 1, fi + 1)] || 0;
-    const slope = nextD - prevD;
+    // 2) Pixel-locked 8-state Dev lip sync driven by espeak-ng IPA visemes + RMS loudness (strictly 1 opaque patch)
     const showThumbs = (targetDevPose === "thumbs_up" && Boolean(devPoseEls.thumbs_up));
-    let halfA = 0, roundA = 0, openA = 0;
-    if (!showThumbs && dEnv > 0.09) {
-      // Sustained mid-energy plateaus glide into rounded 'O'; rising/peak energy snaps open; falling dips close crisply
-      const isSustainedMid = hasRoundO && dEnv > 0.28 && dEnv < 0.78 && Math.abs(slope) < 0.065 && (Math.sin(t * 6.4 + turn.index * 1.7) > 0.15);
-      if (dEnv <= 0.34 || (slope < -0.09 && dEnv < 0.56)) {
-        halfA = Math.min(1, (dEnv - 0.09) / 0.25);
-      } else if (isSustainedMid) {
-        halfA = 0.28;
-        roundA = Math.min(1, (dEnv - 0.26) / 0.26);
-        openA = 0.0;
-      } else if (dEnv <= 0.70) {
-        const u = (dEnv - 0.34) / 0.36;
-        halfA = 1.0 - 0.35 * u;
-        openA = Math.min(1, u * (slope >= 0 ? 1.12 : 0.85));
-      } else {
-        halfA = 0.5;
-        openA = 1.0;
+    let vState = 0;
+    if (!showThumbs) {
+      if (visemesArr && visemesArr.length) {
+        const vi = Math.max(0, Math.min(visemesArr.length - 1, fi));
+        vState = Number(visemesArr[vi]) || 0;
+      } else if (dEnv > 0.09) {
+        const prevD = DATA.devEnv[Math.max(0, fi - 1)] || 0;
+        const nextD = DATA.devEnv[Math.min(DATA.devEnv.length - 1, fi + 1)] || 0;
+        const slope = nextD - prevD;
+        const isSustainedMid = hasRoundO && dEnv > 0.28 && dEnv < 0.78 && Math.abs(slope) < 0.065 && (Math.sin(t * 6.4 + turn.index * 1.7) > 0.15);
+        if (dEnv <= 0.22) vState = 1;
+        else if (dEnv <= 0.34 || (slope < -0.09 && dEnv < 0.56)) vState = 2;
+        else if (isSustainedMid) vState = dEnv < 0.48 ? 4 : 5;
+        else if (dEnv <= 0.62) vState = 3;
+        else vState = 7;
+      }
+      if (vState !== 0 && !mouthStateEls[String(vState)]) {
+        vState = mouthStateEls["2"] ? 2 : 0;
       }
     }
-    mouthHalfEl.style.opacity = halfA.toFixed(3);
-    mouthRoundOEl.style.opacity = roundA.toFixed(3);
-    mouthOpenEl.style.opacity = openA.toFixed(3);
+    if (vState !== activeMouthState) {
+      Object.entries(mouthStateEls).forEach(([sid, el]) => {
+        el.style.opacity = (Number(sid) === vState) ? "1" : "0";
+      });
+      activeMouthState = vState;
+    }
     // Subtle jaw/chin drop shadow synced to open mouth depth
-    chinShadow.style.opacity = (openA * 0.65 + roundA * 0.35).toFixed(3);
+    chinShadow.style.opacity = (CHIN_SHADOW_BY_STATE[vState] || 0).toFixed(3);
 
     // 3) Independent smoothstep Dev eye blinks (~0.28s every ~3.8s, skipped on thumbs_up)
     const bp = (t + 0.65) % 3.8;

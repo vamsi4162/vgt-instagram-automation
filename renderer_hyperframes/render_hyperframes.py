@@ -259,6 +259,195 @@ def _save_feathered_rect_patch(
     return {"x": x0, "y": y0, "w": pw, "h": ph}
 
 
+# 8-state crisp mouth rig indices:
+# 0=closed (base), 1=half_soft, 2=half, 3=half_open, 4=round_soft, 5=round_o, 6=round_open, 7=open
+_VISEME_STATE_NAMES = [
+    "closed",
+    "half_soft",
+    "half",
+    "half_open",
+    "round_soft",
+    "round_o",
+    "round_open",
+    "open",
+]
+
+
+def _linear_blend(arr_a: np.ndarray, arr_b: np.ndarray, t: float) -> np.ndarray:
+    """Blend two sRGB float32 images in linear light so lips/teeth never darken mid-morph."""
+    t = max(0.0, min(1.0, float(t)))
+    la = np.power(np.clip(arr_a / 255.0, 0.0, 1.0), 2.2)
+    lb = np.power(np.clip(arr_b / 255.0, 0.0, 1.0), 2.2)
+    out = np.power(np.clip((1.0 - t) * la + t * lb, 0.0, 1.0), 1.0 / 2.2) * 255.0
+    return out.astype(np.float32)
+
+
+def _text_to_viseme_timeline(text: str) -> list[tuple[str, float]]:
+    """Convert spoken text into (viseme_class, rel_dur) using espeak-ng IPA with grapheme fallback."""
+    ipa = ""
+    if shutil.which("espeak-ng") and text.strip():
+        try:
+            proc = subprocess.run(
+                ["espeak-ng", "-v", "en-us", "-q", "--ipa", text],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            if proc.returncode == 0:
+                ipa = " ".join(proc.stdout.split())
+        except Exception:
+            ipa = ""
+
+    seq: list[tuple[str, float]] = []
+    if ipa:
+        i = 0
+        n = len(ipa)
+        while i < n:
+            ch = ipa[i]
+            nxt = ipa[i + 1] if i + 1 < n else ""
+            pair = ch + nxt
+            if ch in ("ˈ", "ˌ", "ː", ".", "'", "-"):
+                i += 1
+                continue
+            if ch == " ":
+                seq.append(("closed", 0.32))
+                i += 1
+                continue
+            if pair in ("aʊ", "oʊ"):
+                seq.append(("open" if pair == "aʊ" else "round_o", 0.90))
+                seq.append(("round_o", 0.80))
+                i += 2
+                continue
+            if pair in ("aɪ", "eɪ", "ɔɪ"):
+                seq.append(("round_o" if pair == "ɔɪ" else "open", 0.90))
+                seq.append(("half", 0.70))
+                i += 2
+                continue
+            if pair in ("tʃ", "dʒ"):
+                seq.append(("half", 0.65))
+                i += 2
+                continue
+            if ch in ("p", "b", "m"):
+                seq.append(("closed", 0.62))
+            elif ch in ("u", "ʊ", "o", "ɔ", "w"):
+                seq.append(("round_o", 1.15))
+            elif ch in ("ɑ", "a", "æ", "ʌ", "ɛ", "ɜ"):
+                seq.append(("open", 1.25))
+            elif ch in ("i", "ɪ", "e", "ə", "j"):
+                seq.append(("half", 1.0))
+            elif ch in ("f", "v", "θ", "ð", "s", "z", "ʃ", "ʒ"):
+                seq.append(("half", 0.72))
+            else:
+                seq.append(("half", 0.58))
+            i += 1
+    else:
+        for ch in text.lower():
+            if ch in ("p", "b", "m"):
+                seq.append(("closed", 0.62))
+            elif ch in ("o", "u", "w"):
+                seq.append(("round_o", 1.12))
+            elif ch in ("a", "e"):
+                seq.append(("open", 1.18))
+            elif ch == " ":
+                seq.append(("closed", 0.30))
+            elif ch.isalpha():
+                seq.append(("half", 0.72))
+    return seq or [("half", 1.0)]
+
+
+def _build_viseme_sequence(
+    timed_turns: list[Any],
+    dev_env: np.ndarray,
+    total_dur: float,
+    fps: int,
+    has_round_o: bool,
+) -> list[int]:
+    """Generate snappy frame-exact 8-state viseme IDs locked to real speech energy & IPA phonemes."""
+    num_frames = len(dev_env)
+    # Build raw target class per frame from spoken turn phoneme timelines
+    # Channels: 0=closed, 1=half, 2=round_o, 3=open
+    target_w = np.zeros((num_frames, 4), dtype=np.float32)
+    target_w[:, 0] = 1.0
+
+    for tr in timed_turns:
+        if tr.speaker != "dev":
+            continue
+        tts = getattr(tr, "tts_text", None) or tr.text
+        seq = _text_to_viseme_timeline(tts)
+        tot_rel = sum(d for _, d in seq) or 1.0
+        turn_dur = max(0.05, float(tr.end) - float(tr.start))
+        cursor = float(tr.start)
+        for vcls, rel in seq:
+            vdur = turn_dur * (rel / tot_rel)
+            f0 = max(0, int(math.floor(cursor * fps)))
+            f1 = min(num_frames, int(math.ceil((cursor + vdur) * fps)))
+            if f1 > f0:
+                target_w[f0:f1] = 0.0
+                if vcls == "closed":
+                    target_w[f0:f1, 0] = 1.0
+                elif vcls == "round_o" and has_round_o:
+                    target_w[f0:f1, 2] = 1.0
+                elif vcls == "open":
+                    target_w[f0:f1, 3] = 1.0
+                else:
+                    target_w[f0:f1, 1] = 1.0
+            cursor += vdur
+
+    # Snappy 60 fps asymmetric smoothing (fast lip closure on B/P/M & crisp vowel opens)
+    sm = np.zeros_like(target_w)
+    prev = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    atk = 0.46 if fps >= 50 else 0.62
+    rel = 0.36 if fps >= 50 else 0.50
+    for fi in range(num_frames):
+        raw = target_w[fi]
+        coeff = np.where(raw > prev, atk, rel).astype(np.float32)
+        prev = prev + coeff * (raw - prev)
+        sm[fi] = prev
+
+    # Map smoothed phoneme target + live RMS loudness -> single crisp discrete state (0..7)
+    states: list[int] = []
+    for fi in range(num_frames):
+        e = float(dev_env[fi])
+        if e < 0.065:
+            states.append(0)
+            continue
+        w_c, w_h, w_r, w_o = float(sm[fi, 0]), float(sm[fi, 1]), float(sm[fi, 2]), float(sm[fi, 3])
+        # Bilabial closure: snap decisively closed/half_soft even when voice carries loudness
+        if w_c > 0.48:
+            states.append(0 if w_c > 0.64 else 1)
+            continue
+        # Rounded vowels / glides (O, U, W)
+        if has_round_o and w_r > 0.36 and w_r >= w_o * 0.85:
+            if e < 0.24:
+                states.append(1)
+            elif e < 0.46 or w_r < 0.56:
+                states.append(4)  # round_soft
+            elif e < 0.78:
+                states.append(5)  # round_o
+            else:
+                states.append(6)  # round_open
+            continue
+        # Open vowels (A, I, E, AH)
+        if w_o > 0.34:
+            if e < 0.20:
+                states.append(1)  # half_soft
+            elif e < 0.38:
+                states.append(2)  # half
+            elif e < 0.62:
+                states.append(3)  # half_open
+            else:
+                states.append(7)  # open
+            continue
+        # Mid / consonants / fricatives
+        if e < 0.22:
+            states.append(1)  # half_soft
+        elif e < 0.64:
+            states.append(2)  # half
+        else:
+            states.append(3)  # half_open
+    return states
+
+
 def _find_hyperframes_cmd() -> list[str]:
     """Use locally installed hyperframes binary if present, else pinned npx."""
     local_bin = shutil.which("hyperframes")
@@ -367,11 +556,25 @@ def render_hyperframes_reel(
         eye_mask = _make_combined_eye_mask((w, h), list(meta["dev_eye_masks"]))
 
         mouth_box = _save_feathered_patch(arr_half, mouth_mask, proj_dir / "mouth_half.png")
+        _save_feathered_patch(_linear_blend(arr_closed, arr_half, 0.48), mouth_mask, proj_dir / "mouth_half_soft.png")
+        _save_feathered_patch(_linear_blend(arr_half, arr_open, 0.50), mouth_mask, proj_dir / "mouth_half_open.png")
         _save_feathered_patch(arr_open, mouth_mask, proj_dir / "mouth_open.png")
         has_round_o = "round_o" in ff and (asset_dir / ff["round_o"]).exists()
+        mouth_states: dict[str, str] = {
+            "1": "mouth_half_soft.png",
+            "2": "mouth_half.png",
+            "3": "mouth_half_open.png",
+            "7": "mouth_open.png",
+        }
         if has_round_o:
             arr_round_o = np.asarray(Image.open(asset_dir / ff["round_o"]).convert("RGB"), dtype=np.float32)
+            _save_feathered_patch(_linear_blend(arr_half, arr_round_o, 0.52), mouth_mask, proj_dir / "mouth_round_soft.png")
             _save_feathered_patch(arr_round_o, mouth_mask, proj_dir / "mouth_round_o.png")
+            _save_feathered_patch(_linear_blend(arr_round_o, arr_open, 0.45), mouth_mask, proj_dir / "mouth_round_open.png")
+            mouth_states["4"] = "mouth_round_soft.png"
+            mouth_states["5"] = "mouth_round_o.png"
+            mouth_states["6"] = "mouth_round_open.png"
+        visemes = _build_viseme_sequence(timed_turns, dev_env, float(total_dur), fps, has_round_o)
         eye_box = _save_feathered_patch(arr_blink, eye_mask, proj_dir / "eyes_blink.png")
 
         # Export independent feathered Dev hand/body pose patches
@@ -410,6 +613,7 @@ def render_hyperframes_reel(
             "meta": meta,
             "patches": {
                 "mouth": mouth_box,
+                "mouthStates": mouth_states,
                 "eyes": eye_box,
                 "hasRoundO": has_round_o,
                 "devPoses": dev_pose_boxes,
@@ -417,6 +621,7 @@ def render_hyperframes_reel(
             },
             "devEnv": [round(float(x), 3) for x in dev_env],
             "orbEnv": [round(float(x), 3) for x in orb_env],
+            "visemes": visemes,
             "turns": [
                 {
                     "index": tr.index,

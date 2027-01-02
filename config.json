@@ -23,7 +23,7 @@
       "wide": [11.2, 19.85],
       "outro": [23.3, 29.85]
     },
-    "hyperframes_fps": 30,
+    "hyperframes_fps": 60,
     "hyperframes_quality": "looks",
     "lowpoly_dir": "assets/lowpoly",
     "html_fps": 20,
