@@ -42,7 +42,7 @@ concurrency:
 jobs:
   build-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -94,6 +94,35 @@ jobs:
             pip install playwright
             python -m playwright install --with-deps chromium
           fi
+
+      - name: Set up Node.js 22 for HyperFrames
+        id: hf-check
+        run: |
+          ENGINE=$(python -c "import json; print(json.load(open('config.json')).get('video',{}).get('engine','lowpoly'))")
+          echo "engine=$ENGINE" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 22
+        if: steps.hf-check.outputs.engine == 'hyperframes'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache HyperFrames Chrome browser
+        if: steps.hf-check.outputs.engine == 'hyperframes'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/hyperframes
+            ~/.npm
+          key: hyperframes-0.10.87-chrome-v1
+
+      - name: Install HyperFrames CLI and ensure headless Chrome
+        if: steps.hf-check.outputs.engine == 'hyperframes'
+        run: |
+          npm install -g hyperframes@0.10.87
+          hyperframes browser ensure
+          sudo apt-get install -y -qq libnspr4 libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 || true
+          hyperframes doctor || true
 
       - name: Run Reel pipeline
         env:

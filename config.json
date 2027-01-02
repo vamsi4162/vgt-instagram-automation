@@ -14,7 +14,10 @@
     "gemini_model": "gemini-3.5-flash-lite"
   },
   "video": {
-    "engine": "lowpoly",
+    "engine": "hyperframes",
+    "hyperframes_dir": "assets/hyperrealistic",
+    "hyperframes_fps": 30,
+    "hyperframes_quality": "looks",
     "lowpoly_dir": "assets/lowpoly",
     "html_fps": 20,
     "width": 1080,

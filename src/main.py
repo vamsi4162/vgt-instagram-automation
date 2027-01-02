@@ -199,6 +199,12 @@ def main() -> int:
         from make_lowpoly_reel import render_lowpoly_reel
 
         mp4_path = render_lowpoly_reel(article, script, config, out_dir)
+    elif engine == "hyperframes":
+        if str(ROOT_DIR) not in sys.path:
+            sys.path.insert(0, str(ROOT_DIR))
+        from renderer_hyperframes.render_hyperframes import render_hyperframes_reel
+
+        mp4_path = render_hyperframes_reel(article, script, config, out_dir)
     elif engine == "html":
         if str(ROOT_DIR) not in sys.path:
             sys.path.insert(0, str(ROOT_DIR))

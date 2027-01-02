@@ -10,6 +10,7 @@ fonts/
 *.png
 !assets/carousel/*.png
 !assets/lowpoly/*.png
+!assets/hyperrealistic/*.png
 .venv/
 venv/
 .DS_Store

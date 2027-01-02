@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+<title>VG Tech News — HyperFrames</title>
+<style>
+  :root {
+    --card: #12161c;
+    --inset: #0c0f15;
+    --border: #3a4852;
+    --teal: #2dd4bf;
+    --cyan: #98f5fa;
+    --amber: #f59e0b;
+    --green: #22c55e;
+    --purple: #818cf8;
+    --text: #f8f5ee;
+    --muted: #b6bec6;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #070b11;
+    color: var(--text);
+    font-family: /*FONT_FAMILY*/ "Liberation Sans", "DejaVu Sans", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #comp-root {
+    position: relative;
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #070b11;
+  }
+
+  /* Camera stage driven by deterministic floating-point scale + translate3d */
+  #camera {
+    position: absolute;
+    inset: 0;
+    width: 1080px;
+    height: 1920px;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+
+  #bg-base {
+    position: absolute;
+    inset: 0;
+    width: 1080px;
+    height: 1920px;
+    object-fit: cover;
+    display: block;
+  }
+
+  .face-patch {
+    position: absolute;
+    pointer-events: none;
+    display: block;
+    will-change: opacity;
+  }
+
+  /* Orb visor live layer (positioned inside camera world space) */
+  #orb-visor {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1080px;
+    height: 1920px;
+    pointer-events: none;
+  }
+
+  .orb-eye-erase {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(5px);
+    opacity: 0;
+  }
+  .orb-eye-slit {
+    position: absolute;
+    border-radius: 999px;
+    background: #98f5fa;
+    box-shadow: 0 0 12px 2px rgba(45, 212, 191, 0.85), 0 0 24px 4px rgba(152, 245, 250, 0.45);
+    opacity: 0;
+    transform: translate(-50%, -50%);
+  }
+
+  #orb-wave {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+  }
+  .wave-bar {
+    width: 4px;
+    height: 3px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #e0fdff 0%, #98f5fa 50%, #2dd4bf 100%);
+    box-shadow: 0 0 8px rgba(45, 212, 191, 0.9), 0 0 16px rgba(152, 245, 250, 0.5);
+  }
+  #orb-idle-line {
+    position: absolute;
+    height: 3.5px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(152,245,250,0.45), #98f5fa, #e0fdff, #98f5fa, rgba(152,245,250,0.45));
+    box-shadow: 0 0 10px rgba(45, 212, 191, 0.9), 0 0 20px rgba(152, 245, 250, 0.45);
+    transform: translate(-50%, -50%);
+  }
+
+  /* Cinematic atmospheric layers (pure deterministic CSS + JS) */
+  #ambient-glow {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 680px 540px at 72% 45%, rgba(45, 212, 191, 0.10), transparent 70%),
+      radial-gradient(ellipse 620px 520px at 20% 52%, rgba(245, 158, 11, 0.08), transparent 70%);
+    mix-blend-mode: screen;
+  }
+  #dust-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .dust-mote {
+    position: absolute;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(224,253,255,0.9), rgba(152,245,250,0.1) 65%, transparent);
+    pointer-events: none;
+  }
+
+  #bottom-scrim {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 540px;
+    background: linear-gradient(180deg, rgba(7,11,17,0) 0%, rgba(7,11,17,0.42) 55%, rgba(7,11,17,0.82) 100%);
+    pointer-events: none;
+  }
+  #top-scrim {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 560px;
+    background: linear-gradient(180deg, rgba(7,11,17,0.58) 0%, rgba(7,11,17,0.22) 65%, rgba(7,11,17,0) 100%);
+    pointer-events: none;
+  }
+
+  /* Subtle cinematic vignette */
+  #vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    box-shadow: inset 0 0 180px rgba(0, 0, 0, 0.45);
+  }
+
+  /* Floating dark glassmorphic macOS-style card in upper third */
+  #card-slot {
+    position: absolute;
+    top: 96px;
+    left: 58px;
+    right: 58px;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .mac-card {
+    position: relative;
+    border-radius: 26px;
+    background: linear-gradient(155deg, rgba(18, 22, 28, 0.86) 0%, rgba(12, 15, 21, 0.82) 100%);
+    backdrop-filter: blur(22px) saturate(150%);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    border: 1.5px solid rgba(58, 72, 82, 0.90);
+    box-shadow:
+      0 26px 70px rgba(0, 0, 0, 0.58),
+      0 1px 0 rgba(255, 255, 255, 0.14) inset,
+      0 0 40px rgba(45, 212, 191, 0.08);
+    overflow: hidden;
+  }
+  .mac-sheen {
+    position: absolute;
+    top: -40%;
+    width: 38%;
+    height: 180%;
+    background: linear-gradient(105deg, transparent 0%, rgba(152,245,250,0.08) 48%, rgba(255,255,255,0.12) 52%, transparent 100%);
+    transform: rotate(8deg);
+    pointer-events: none;
+  }
+  .mac-header {
+    height: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    border-bottom: 1px solid rgba(58, 72, 82, 0.55);
+    padding: 0 26px;
+  }
+  .mac-dots {
+    position: absolute;
+    left: 24px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .mac-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+  }
+  .mac-dot.red { background: #ff5f56; }
+  .mac-dot.yellow { background: #ffbd2e; }
+  .mac-dot.green { background: #27c93f; }
+  .mac-eyebrow {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .mac-body {
+    padding: 26px 32px 30px 32px;
+  }
+  .metric-pill {
+    display: inline-block;
+    padding: 6px 16px;
+    border-radius: 10px;
+    background: rgba(45, 212, 191, 0.14);
+    border: 1px solid rgba(45, 212, 191, 0.72);
+    color: var(--cyan);
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+  .card-title {
+    font-size: 38px;
+    font-weight: 800;
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+  .card-title-sm {
+    font-size: 32px;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    margin-bottom: 18px;
+  }
+  .card-sub {
+    font-size: 23px;
+    font-weight: 500;
+    color: var(--muted);
+    margin-top: 12px;
+    line-height: 1.35;
+  }
+  .progress-track {
+    margin-top: 22px;
+    height: 16px;
+    border-radius: 999px;
+    background: var(--inset);
+    border: 1px solid rgba(58, 72, 82, 0.65);
+    overflow: hidden;
+    padding: 2px;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2dd4bf 0%, #98f5fa 100%);
+    box-shadow: 0 0 14px rgba(45, 212, 191, 0.75);
+  }
+
+  .tile-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .tile {
+    position: relative;
+    background: rgba(12, 15, 21, 0.90);
+    border: 1px solid rgba(58, 72, 82, 0.72);
+    border-radius: 16px;
+    padding: 18px 20px 18px 24px;
+    overflow: hidden;
+  }
+  .tile-bar {
+    position: absolute;
+    left: 0;
+    top: 16px;
+    bottom: 16px;
+    width: 5px;
+    border-radius: 3px;
+  }
+  .tile-label {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  .tile-val {
+    font-size: 27px;
+    font-weight: 800;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: rgba(12, 15, 21, 0.88);
+    border: 1px solid rgba(58, 72, 82, 0.56);
+    border-radius: 13px;
+    padding: 12px 18px;
+  }
+  .check-icon {
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    border-radius: 50%;
+    background: rgba(34, 197, 94, 0.16);
+    border: 2px solid #22c55e;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .check-text {
+    font-size: 23px;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.25;
+  }
+
+  .badge-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .badge-tile {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    background: rgba(12, 15, 21, 0.90);
+    border: 1px solid rgba(58, 72, 82, 0.72);
+    border-radius: 14px;
+    padding: 16px 18px;
+  }
+  .badge-dot {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+    border-radius: 50%;
+    box-shadow: 0 0 10px currentColor;
+  }
+  .badge-lbl {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .badge-val {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--text);
+    margin-top: 2px;
+  }
+
+  .cta-row {
+    margin-top: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .cta-btn {
+    display: inline-block;
+    padding: 14px 36px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2dd4bf 0%, #5eead4 100%);
+    color: #0b1118;
+    font-size: 24px;
+    font-weight: 800;
+    box-shadow: 0 10px 26px rgba(45, 212, 191, 0.35);
+  }
+  .cta-meta {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  /* Centered crisp ~41px serif subtitles with soft black drop shadow */
+  #subtitle-slot {
+    position: absolute;
+    left: 68px;
+    right: 68px;
+    bottom: 124px;
+    z-index: 30;
+    text-align: center;
+    pointer-events: none;
+  }
+  #subtitle-text {
+    display: inline-block;
+    font-family: Georgia, "Liberation Serif", "DejaVu Serif", serif;
+    font-size: 41px;
+    font-weight: 400;
+    line-height: 1.32;
+    color: #f8f5ee;
+    text-shadow:
+      0 3px 6px rgba(0, 0, 0, 0.96),
+      0 6px 20px rgba(0, 0, 0, 0.88),
+      0 0 2px rgba(0, 0, 0, 0.95);
+    letter-spacing: 0.005em;
+  }
+  .sub-word.active {
+    color: #ffffff;
+    text-shadow:
+      0 3px 6px rgba(0, 0, 0, 0.96),
+      0 0 18px rgba(152, 245, 250, 0.42),
+      0 6px 20px rgba(0, 0, 0, 0.9);
+  }
+  .sub-word.past {
+    color: rgba(248, 245, 238, 0.94);
+  }
+  .sub-word.upcoming {
+    color: rgba(248, 245, 238, 0.72);
+  }
+</style>
+</head>
+<body>
+<div id="comp-root" data-composition-id="vgt-reel" data-width="1080" data-height="1920" data-duration="10" data-fps="30">
+  <div id="camera">
+    <img id="bg-base" src="base_clean.png" alt="" />
+    <img id="mouth-half" class="face-patch" src="mouth_half.png" alt="" style="opacity:0;" />
+    <img id="mouth-open" class="face-patch" src="mouth_open.png" alt="" style="opacity:0;" />
+    <img id="eyes-blink" class="face-patch" src="eyes_blink.png" alt="" style="opacity:0;" />
+    <div id="orb-visor">
+      <div id="orb-eye-l-erase" class="orb-eye-erase"></div>
+      <div id="orb-eye-r-erase" class="orb-eye-erase"></div>
+      <div id="orb-eye-l-slit" class="orb-eye-slit"></div>
+      <div id="orb-eye-r-slit" class="orb-eye-slit"></div>
+      <div id="orb-idle-line"></div>
+      <div id="orb-wave"></div>
+    </div>
+  </div>
+  <div id="ambient-glow"></div>
+  <div id="dust-layer"></div>
+  <div id="top-scrim"></div>
+  <div id="bottom-scrim"></div>
+  <div id="vignette"></div>
+  <div id="card-slot"></div>
+  <div id="subtitle-slot"><div id="subtitle-text"></div></div>
+</div>
+
+<script src="data.js"></script>
+<script>
+(function () {
+  const DATA = window.__HF_DATA__;
+  const root = document.getElementById("comp-root");
+  root.setAttribute("data-duration", String(DATA.totalDuration));
+  root.setAttribute("data-fps", String(DATA.fps));
+
+  const cameraEl = document.getElementById("camera");
+  const mouthHalfEl = document.getElementById("mouth-half");
+  const mouthOpenEl = document.getElementById("mouth-open");
+  const eyesBlinkEl = document.getElementById("eyes-blink");
+  const cardSlot = document.getElementById("card-slot");
+  const subTextEl = document.getElementById("subtitle-text");
+  const ambientGlow = document.getElementById("ambient-glow");
+
+  // Position face patches exactly at their cropped pixel coords
+  const mp = DATA.patches.mouth;
+  mouthHalfEl.style.left = mp.x + "px";
+  mouthHalfEl.style.top = mp.y + "px";
+  mouthHalfEl.style.width = mp.w + "px";
+  mouthHalfEl.style.height = mp.h + "px";
+  mouthOpenEl.style.left = mp.x + "px";
+  mouthOpenEl.style.top = mp.y + "px";
+  mouthOpenEl.style.width = mp.w + "px";
+  mouthOpenEl.style.height = mp.h + "px";
+
+  const ep = DATA.patches.eyes;
+  eyesBlinkEl.style.left = ep.x + "px";
+  eyesBlinkEl.style.top = ep.y + "px";
+  eyesBlinkEl.style.width = ep.w + "px";
+  eyesBlinkEl.style.height = ep.h + "px";
+
+  // Setup orb visor features
+  const orb = DATA.meta.orb;
+  const glass = orb.visor_glass_rgb || [13, 26, 32];
+  const glassCss = `rgb(${glass[0]}, ${glass[1]}, ${glass[2]})`;
+  const [e0, e1] = orb.eyes;
+  const eyeErases = [document.getElementById("orb-eye-l-erase"), document.getElementById("orb-eye-r-erase")];
+  const eyeSlits = [document.getElementById("orb-eye-l-slit"), document.getElementById("orb-eye-r-slit")];
+  [e0, e1].forEach((eye, i) => {
+    const pad = 8;
+    eyeErases[i].style.left = (eye.cx - eye.rx - pad) + "px";
+    eyeErases[i].style.top = (eye.cy - eye.ry - pad) + "px";
+    eyeErases[i].style.width = ((eye.rx + pad) * 2) + "px";
+    eyeErases[i].style.height = ((eye.ry + pad) * 2) + "px";
+    eyeErases[i].style.background = glassCss;
+    eyeSlits[i].style.left = eye.cx + "px";
+    eyeSlits[i].style.top = eye.cy + "px";
+  });
+
+  const wcx = orb.waveform_center[0];
+  const wcy = orb.waveform_center[1];
+  const ww = orb.waveform_width;
+  const wmh = orb.waveform_max_height;
+  const idleLine = document.getElementById("orb-idle-line");
+  idleLine.style.left = wcx + "px";
+  idleLine.style.top = wcy + "px";
+  idleLine.style.width = (ww * 0.88) + "px";
+
+  const waveEl = document.getElementById("orb-wave");
+  waveEl.style.left = wcx + "px";
+  waveEl.style.top = wcy + "px";
+  const barEls = [];
+  for (let i = 0; i < 9; i++) {
+    const b = document.createElement("div");
+    b.className = "wave-bar";
+    waveEl.appendChild(b);
+    barEls.push(b);
+  }
+
+  // Deterministic floating studio dust motes (NO Math.random!)
+  const dustLayer = document.getElementById("dust-layer");
+  const motes = [];
+  for (let i = 0; i < 20; i++) {
+    const m = document.createElement("div");
+    m.className = "dust-mote";
+    const size = 3 + ((i * 7) % 5);
+    const x = 60 + ((i * 193) % 960);
+    const y = 180 + ((i * 271) % 1540);
+    m.style.width = size + "px";
+    m.style.height = size + "px";
+    m.style.opacity = (0.14 + ((i * 13) % 5) * 0.06).toFixed(2);
+    dustLayer.appendChild(m);
+    motes.push({ el: m, x, y, speed: 8 + (i % 6) * 4, phase: i * 1.17 });
+  }
+
+  function esc(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function easeOutCubic(x) {
+    x = Math.max(0, Math.min(1, x));
+    return 1 - Math.pow(1 - x, 3);
+  }
+  function smoothstep(x) {
+    x = Math.max(0, Math.min(1, x));
+    return x * x * (3 - 2 * x);
+  }
+
+  function buildCardHtml(turn) {
+    const d = turn.card_data || {};
+    const eyebrow = esc((d.eyebrow || turn.label || "TECH UPDATE").toUpperCase());
+    const ctype = turn.card_type || "hero";
+    let body = "";
+
+    if (ctype === "hero") {
+      const metric = d.metric ? `<div class="metric-pill">${esc(d.metric)}</div>` : "";
+      body = `
+        ${metric}
+        <div class="card-title">${esc(d.title || turn.label)}</div>
+        <div class="card-sub">${esc(d.subtitle || DATA.source)}</div>
+        <div class="progress-track"><div class="progress-fill" id="hero-prog" style="width:0%"></div></div>
+      `;
+    } else if (ctype === "grid") {
+      const tiles = (d.tiles || []).slice(0, 4);
+      const colors = ["#2dd4bf", "#f59e0b", "#818cf8", "#22c55e"];
+      const tilesHtml = tiles.map((tl, idx) => {
+        const c = (tl.color && String(tl.color).startsWith("#")) ? tl.color : colors[idx % 4];
+        return `
+          <div class="tile" data-stagger="${idx}">
+            <div class="tile-bar" style="background:${c}; box-shadow:0 0 10px ${c};"></div>
+            <div class="tile-label">${esc(tl.label || "")}</div>
+            <div class="tile-val">${esc(tl.value || "")}</div>
+          </div>`;
+      }).join("");
+      body = `<div class="card-title-sm">${esc(d.title || "Key Stats")}</div><div class="tile-grid">${tilesHtml}</div>`;
+    } else if (ctype === "checklist") {
+      const items = (d.items || []).slice(0, 4);
+      const rows = items.map((txt, idx) => `
+        <div class="check-row" data-stagger="${idx}">
+          <div class="check-icon">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+              <path d="M3 8.5L6.5 12L13 4.5" stroke="#22c55e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div class="check-text">${esc(txt)}</div>
+        </div>`).join("");
+      body = `<div class="card-title-sm">${esc(d.title || "Key Highlights")}</div><div class="check-list">${rows}</div>`;
+    } else if (ctype === "verify") {
+      const badges = (d.badges || []).slice(0, 4);
+      const colors = ["#2dd4bf", "#22c55e", "#f59e0b", "#818cf8"];
+      const rows = badges.map((b, idx) => {
+        const c = (b.color && String(b.color).startsWith("#")) ? b.color : colors[idx % 4];
+        return `
+          <div class="badge-tile" data-stagger="${idx}">
+            <div class="badge-dot" style="background:${c}; color:${c};"></div>
+            <div>
+              <div class="badge-lbl">${esc(b.label || "")}</div>
+              <div class="badge-val">${esc(b.status || "")}</div>
+            </div>
+          </div>`;
+      }).join("");
+      body = `<div class="card-title-sm">${esc(d.title || "Key Facts")}</div><div class="badge-grid">${rows}</div>`;
+    } else {
+      const metaLbl = `${DATA.source.toUpperCase()} • ${DATA.newsDate.split("•")[0].trim()}`;
+      body = `
+        <div class="card-title">${esc(d.title || DATA.displayName)}</div>
+        <div class="card-sub">${esc(d.subtitle || "Drop your thoughts in the comments below")}</div>
+        <div class="cta-row">
+          <div class="cta-btn">${esc(d.cta_label || ("Follow " + DATA.handle))}</div>
+          <div class="cta-meta">${esc(metaLbl)}</div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="mac-card" id="active-card">
+        <div class="mac-sheen" id="card-sheen"></div>
+        <div class="mac-header">
+          <div class="mac-dots">
+            <div class="mac-dot red"></div>
+            <div class="mac-dot yellow"></div>
+            <div class="mac-dot green"></div>
+          </div>
+          <div class="mac-eyebrow">${eyebrow}</div>
+        </div>
+        <div class="mac-body">${body}</div>
+      </div>`;
+  }
+
+  let currentTurnIdx = -1;
+  let currentSubKey = "";
+  const taper = [0.42, 0.65, 0.86, 0.96, 1.0, 0.96, 0.86, 0.65, 0.42];
+  const cameras = DATA.meta.cameras;
+
+  function renderAtTime(rawT) {
+    const t = Math.max(0, Math.min(DATA.totalDuration, Number(rawT) || 0));
+    const fi = Math.min(DATA.devEnv.length - 1, Math.max(0, Math.round(t * DATA.fps)));
+    const dEnv = DATA.devEnv[fi] || 0;
+    const oEnv = DATA.orbEnv[fi] || 0;
+
+    // 1) Active dialogue turn lookup
+    let turn = DATA.turns[0];
+    for (let i = 0; i < DATA.turns.length; i++) {
+      if (t >= DATA.turns[i].start - 0.14) turn = DATA.turns[i];
+    }
+    const turnDur = Math.max(0.2, turn.end - turn.start);
+    const turnProg = Math.max(0, Math.min(1, (t - turn.start) / turnDur));
+    const turnAge = Math.max(0, t - turn.start);
+
+    // 2) Pixel-locked Dev lip sync (CLOSED -> HALF -> OPEN)
+    let halfA = 0, openA = 0;
+    if (dEnv <= 0.12) {
+      halfA = 0; openA = 0;
+    } else if (dEnv <= 0.42) {
+      halfA = (dEnv - 0.12) / 0.30;
+      openA = 0;
+    } else if (dEnv <= 0.78) {
+      const u = (dEnv - 0.42) / 0.36;
+      halfA = 1;
+      openA = u;
+    } else {
+      halfA = 1;
+      openA = 1;
+    }
+    mouthHalfEl.style.opacity = halfA.toFixed(3);
+    mouthOpenEl.style.opacity = openA.toFixed(3);
+
+    // 3) Independent smoothstep Dev eye blinks (~0.28s every ~3.8s)
+    const bp = (t + 0.65) % 3.8;
+    let blinkW = 0;
+    if (bp < 0.28) {
+      const u = bp / 0.28;
+      blinkW = u < 0.38 ? smoothstep(u / 0.38) : (u < 0.58 ? 1 : 1 - smoothstep((u - 0.58) / 0.42));
+    }
+    eyesBlinkEl.style.opacity = blinkW.toFixed(3);
+
+    // 4) Orb feathered oval-eye blinks (~0.26s every ~3.5s)
+    const obp = (t + 1.1) % 3.5;
+    let oBlink = 0;
+    if (obp < 0.26) {
+      const u = obp / 0.26;
+      oBlink = u < 0.40 ? smoothstep(u / 0.40) : (u < 0.56 ? 1 : 1 - smoothstep((u - 0.56) / 0.44));
+    }
+    [e0, e1].forEach((eye, i) => {
+      if (oBlink > 0.01) {
+        const squish = Math.max(0.08, 1 - oBlink * 0.92);
+        const curRy = Math.max(3, (eye.ry - 3) * squish);
+        const curRx = eye.rx - 2 + oBlink * 3;
+        eyeErases[i].style.opacity = "1";
+        eyeSlits[i].style.opacity = "1";
+        eyeSlits[i].style.width = (curRx * 2) + "px";
+        eyeSlits[i].style.height = (curRy * 2) + "px";
+      } else {
+        eyeErases[i].style.opacity = "0";
+        eyeSlits[i].style.opacity = "0";
+      }
+    });
+
+    // 5) Orb 9-bar glowing cyan waveform vs calm flat line
+    if (oEnv < 0.04) {
+      idleLine.style.opacity = "0.96";
+      waveEl.style.opacity = "0";
+    } else {
+      idleLine.style.opacity = "0";
+      waveEl.style.opacity = "1";
+      for (let bi = 0; bi < 9; bi++) {
+        const osc = 0.52 + 0.48 * Math.abs(Math.sin(t * 17.5 + bi * 0.95));
+        const h = Math.max(4, wmh * oEnv * taper[bi] * osc);
+        barEls[bi].style.height = h.toFixed(1) + "px";
+      }
+    }
+
+    // 6) Smooth floating-point sub-pixel camera zoom (zero audio bob!)
+    const camKey = cameras[turn.camera] ? turn.camera : "wide";
+    const cam = cameras[camKey];
+    const z = cam.zoom_start + (cam.zoom_end - cam.zoom_start) * turnProg;
+    const cropW = 1080 / z;
+    const cropH = 1920 / z;
+    const x0 = Math.max(0, Math.min(1080 - cropW, cam.cx * 1080 - cropW * 0.5));
+    const y0 = Math.max(0, Math.min(1920 - cropH, cam.cy * 1920 - cropH * 0.5));
+    cameraEl.style.transform = `scale(${z.toFixed(5)}) translate3d(${(-x0).toFixed(3)}px, ${(-y0).toFixed(3)}px, 0)`;
+
+    // 7) Subtle atmospheric breathing & floating dust motes
+    ambientGlow.style.opacity = (0.78 + 0.22 * Math.sin(t * 1.4)).toFixed(3);
+    for (let i = 0; i < motes.length; i++) {
+      const m = motes[i];
+      const py = ((m.y - t * m.speed) % 1920 + 1920) % 1920;
+      const px = m.x + Math.sin(t * 0.65 + m.phase) * 14;
+      m.el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
+    }
+
+    // 8) Glassmorphic macOS card swap + springy entrance + animated sheen sweep
+    if (turn.index !== currentTurnIdx) {
+      currentTurnIdx = turn.index;
+      cardSlot.innerHTML = buildCardHtml(turn);
+    }
+    const cardEl = document.getElementById("active-card");
+    if (cardEl) {
+      const enter = easeOutCubic(turnAge / 0.36);
+      const ySlide = (1 - enter) * -30;
+      const scale = 0.96 + 0.04 * enter;
+      cardEl.style.opacity = enter.toFixed(3);
+      cardEl.style.transform = `translate3d(0, ${ySlide.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+
+      const sheen = document.getElementById("card-sheen");
+      if (sheen) {
+        const sp = -45 + Math.min(1.0, turnAge / 1.4) * 195;
+        sheen.style.left = sp.toFixed(1) + "%";
+      }
+
+      const heroProg = document.getElementById("hero-prog");
+      if (heroProg) {
+        const target = Math.max(0.1, Math.min(1, Number((turn.card_data || {}).progress || 0.85)));
+        const cur = target * easeOutCubic(Math.min(1, turnAge / Math.max(0.8, turnDur * 0.65)));
+        heroProg.style.width = (cur * 100).toFixed(1) + "%";
+      }
+
+      const staggers = cardEl.querySelectorAll("[data-stagger]");
+      for (let i = 0; i < staggers.length; i++) {
+        const el = staggers[i];
+        const delay = 0.08 + i * 0.09;
+        const p = easeOutCubic((turnAge - delay) / 0.32);
+        el.style.opacity = p.toFixed(3);
+        el.style.transform = `translate3d(0, ${((1 - p) * 16).toFixed(1)}px, 0)`;
+      }
+    }
+
+    // 9) Crisp ~41px serif subtitles with subtle active-word luminance
+    const words = turn.words || [];
+    if (words.length === 0) {
+      subTextEl.innerHTML = "";
+    } else {
+      let activeIdx = 0;
+      for (let wi = 0; wi < words.length; wi++) {
+        if (t >= words[wi][1]) activeIdx = wi;
+      }
+      const chunkSize = 7;
+      const cStart = Math.floor(activeIdx / chunkSize) * chunkSize;
+      const chunk = words.slice(cStart, cStart + chunkSize);
+      const subKey = `${turn.index}:${cStart}:${activeIdx}`;
+      if (subKey !== currentSubKey) {
+        currentSubKey = subKey;
+        subTextEl.innerHTML = chunk.map((w, idx) => {
+          const gi = cStart + idx;
+          const cls = gi === activeIdx ? "active" : (gi < activeIdx ? "past" : "upcoming");
+          return `<span class="sub-word ${cls}">${esc(w[0])}</span>`;
+        }).join(" ");
+      }
+      const chunkAge = Math.max(0, t - chunk[0][1]);
+      const sp = easeOutCubic(chunkAge / 0.16);
+      subTextEl.style.opacity = sp.toFixed(3);
+      subTextEl.style.transform = `translate3d(0, ${((1 - sp) * 10).toFixed(1)}px, 0)`;
+    }
+  }
+
+  // Register deterministic HyperFrames seekable timeline (zero network dependencies!)
+  let _t = 0;
+  const tl = {
+    paused: () => true,
+    pause: () => tl,
+    play: () => tl,
+    duration: () => DATA.totalDuration,
+    totalDuration: () => DATA.totalDuration,
+    time: (v) => {
+      if (v === undefined) return _t;
+      _t = Number(v) || 0;
+      renderAtTime(_t);
+      return tl;
+    },
+    totalTime: (v) => tl.time(v),
+    seek: (v) => tl.time(v),
+    progress: (v) => {
+      if (v === undefined) return _t / Math.max(0.001, DATA.totalDuration);
+      return tl.time(Number(v) * DATA.totalDuration);
+    },
+  };
+  window.__timelines = window.__timelines || {};
+  window.__timelines["vgt-reel"] = tl;
+  renderAtTime(0);
+})();
+</script>
+</body>
+</html>
