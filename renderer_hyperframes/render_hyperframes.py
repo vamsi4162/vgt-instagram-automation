@@ -259,9 +259,10 @@ def _save_feathered_rect_patch(
     return {"x": x0, "y": y0, "w": pw, "h": ph}
 
 
-# 14-state dense linear-light mouth rig indices:
+# 17-state dense linear-light + real-AI viseme mouth rig indices:
 # Open track (0..7): 0=closed, 1=open_25, 2=open_50, 3=open_75, 4=half, 5=half_open_33, 6=half_open_67, 7=open
 # Round track (8..13): 8=round_35, 9=round_70, 10=round_o, 11=half_round_50, 12=round_open_33, 13=round_open_67
+# Real AI consonant/vowel specials (14..16): 14=mbp_closed, 15=fv_bite, 16=ee_wide
 _VISEME_STATE_NAMES = [
     "closed",
     "open_25",
@@ -277,6 +278,9 @@ _VISEME_STATE_NAMES = [
     "half_round_50",
     "round_open_33",
     "round_open_67",
+    "mbp_closed",
+    "fv_bite",
+    "ee_wide",
 ]
 
 
@@ -340,9 +344,13 @@ def _text_to_viseme_timeline(text: str) -> list[tuple[str, float]]:
                 seq.append(("round_o", 1.25))
             elif ch in ("ɑ", "a", "æ", "ʌ", "ɛ", "ɜ"):
                 seq.append(("open", 1.30))
-            elif ch in ("i", "ɪ", "e", "ə", "j"):
-                seq.append(("half", 1.00))
-            elif ch in ("f", "v", "θ", "ð", "s", "z", "ʃ", "ʒ"):
+            elif ch in ("f", "v"):
+                seq.append(("fv_bite", 0.76))
+            elif ch in ("i", "ɪ", "e"):
+                seq.append(("ee_wide", 1.05))
+            elif ch in ("ə", "j"):
+                seq.append(("half", 0.90))
+            elif ch in ("θ", "ð", "s", "z", "ʃ", "ʒ"):
                 seq.append(("half", 0.72))
             else:
                 seq.append(("half", 0.56))
@@ -351,8 +359,12 @@ def _text_to_viseme_timeline(text: str) -> list[tuple[str, float]]:
         for ch in text.lower():
             if ch in ("p", "b", "m"):
                 seq.append(("closed", 0.70))
+            elif ch in ("f", "v"):
+                seq.append(("fv_bite", 0.72))
             elif ch in ("o", "u", "w"):
                 seq.append(("round_o", 1.20))
+            elif ch == "i":
+                seq.append(("ee_wide", 1.05))
             elif ch in ("a", "e"):
                 seq.append(("open", 1.25))
             elif ch == " ":
@@ -368,13 +380,17 @@ def _build_viseme_sequence(
     total_dur: float,
     fps: int,
     has_round_o: bool,
+    has_mbp: bool = False,
+    has_fv: bool = False,
+    has_ee: bool = False,
 ) -> list[int]:
-    """Generate smooth, zero-drift 14-state visemes by warping IPA phonemes onto real voiced energy."""
+    """Generate smooth, zero-drift 17-state visemes by warping IPA phonemes onto real voiced energy."""
     num_frames = len(dev_env)
-    # Continuous phoneme shape targets per frame (0=closed, 1=openness, 2=roundness)
     target_open = np.zeros(num_frames, dtype=np.float32)
     target_round = np.zeros(num_frames, dtype=np.float32)
     bilabial_mask = np.zeros(num_frames, dtype=np.float32)
+    fv_mask = np.zeros(num_frames, dtype=np.float32)
+    ee_mask = np.zeros(num_frames, dtype=np.float32)
 
     for tr in timed_turns:
         if tr.speaker != "dev":
@@ -391,7 +407,6 @@ def _build_viseme_sequence(
         # Cumulative voiced-energy warp so intra-sentence pauses freeze phoneme clock (no drift!)
         turn_env = dev_env[f0:f1].astype(np.float32)
         activity = np.maximum(0.0, turn_env - 0.065)
-        # Keep slight floor during brief consonant dips so phoneme clock keeps moving smoothly
         activity = np.where(turn_env > 0.045, activity + 0.025, 0.0)
         cum = np.cumsum(activity)
         total_act = float(cum[-1]) if len(cum) else 0.0
@@ -413,6 +428,14 @@ def _build_viseme_sequence(
                 target_open[f0 + i0 : f0 + i1] = 0.0
                 target_round[f0 + i0 : f0 + i1] = 0.0
                 bilabial_mask[f0 + i0 : f0 + i1] = 1.0
+            elif vcls == "fv_bite":
+                target_open[f0 + i0 : f0 + i1] = 0.36
+                target_round[f0 + i0 : f0 + i1] = 0.0
+                fv_mask[f0 + i0 : f0 + i1] = 1.0
+            elif vcls == "ee_wide":
+                target_open[f0 + i0 : f0 + i1] = 0.62
+                target_round[f0 + i0 : f0 + i1] = 0.0
+                ee_mask[f0 + i0 : f0 + i1] = 1.0
             elif vcls == "round_o" and has_round_o:
                 target_open[f0 + i0 : f0 + i1] = 0.56
                 target_round[f0 + i0 : f0 + i1] = 1.0
@@ -435,13 +458,11 @@ def _build_viseme_sequence(
             raw_open[fi] = 0.0
             raw_round[fi] = 0.0
             continue
-        # Compress RMS loudness smoothly into [0..1] jaw amplitude
         loud = min(1.0, max(0.0, (e - 0.08) / 0.60))
         if bilabial_mask[fi] > 0.5:
-            raw_open[fi] = 0.06 * loud
+            raw_open[fi] = 0.05 * loud
             raw_round[fi] = 0.0
         else:
-            # Blend syllable loudness with IPA openness so vowels open fully & consonants stay tighter
             raw_open[fi] = loud * (0.42 + 0.58 * float(target_open[fi]))
             raw_round[fi] = float(target_round[fi]) * min(1.0, loud * 1.15)
 
@@ -460,59 +481,62 @@ def _build_viseme_sequence(
         po = po + (a_open if to > po else a_close) * (to - po)
         tr_v = float(raw_round[fi])
         pr = pr + a_round * (tr_v - pr)
-        # Settle crisply closed in real breath pauses and inter-turn silence
         if float(dev_env[fi]) < 0.045:
             po *= 0.72
             pr *= 0.72
         sm_open[fi] = po
         sm_round[fi] = pr
 
-    # 3-tap box pass for velvet-smooth frame-to-frame derivative
     if num_frames >= 3:
         k = np.array([0.25, 0.5, 0.25], dtype=np.float32)
         sm_open = np.convolve(sm_open, k, mode="same")
         sm_round = np.convolve(sm_round, k, mode="same")
 
-    # Map continuous (open, round) -> 14 dense discrete frames with hysteresis + anti-chatter dwell
+    # Map continuous (open, round) + real AI consonant/vowel specials -> 17 crisp states
     states: list[int] = []
     prev_state = 0
     for fi in range(num_frames):
+        e = float(dev_env[fi])
         o = float(sm_open[fi])
         r = float(sm_round[fi])
-        if o < 0.055 and float(dev_env[fi]) < 0.06:
+        if o < 0.055 and e < 0.06:
             st = 0
+        elif has_mbp and bilabial_mask[fi] > 0.5 and o < 0.26:
+            st = 14  # real M/B/P pressed lips
+        elif has_fv and fv_mask[fi] > 0.5 and 0.10 <= o <= 0.58:
+            st = 15  # real F/V lower-lip tuck
         elif has_round_o and (r > 0.44 or (prev_state in (8, 9, 10, 11, 12, 13) and r > 0.34)):
-            # Rounded track (8..13)
             if o < 0.14:
-                st = 0
+                st = 14 if has_mbp and bilabial_mask[fi] > 0.5 else 0
             elif o < 0.32:
-                st = 8  # closed->round 35%
+                st = 8
             elif o < 0.48:
-                st = 11 if r < 0.62 else 9  # half<->round 50% or closed->round 70%
+                st = 11 if r < 0.62 else 9
             elif o < 0.68:
-                st = 10  # real round_o
+                st = 10
             elif o < 0.84:
-                st = 12  # round->open 33%
+                st = 12
             else:
-                st = 13  # round->open 67%
+                st = 13
+        elif has_ee and ee_mask[fi] > 0.5 and 0.34 <= o <= 0.74:
+            st = 16  # real EE wide vowel
         else:
-            # Open track (0..7)
             if o < 0.09:
                 st = 0
             elif o < 0.21:
-                st = 1  # closed->half 25%
+                st = 1
             elif o < 0.33:
-                st = 2  # closed->half 50%
+                st = 2
             elif o < 0.46:
-                st = 3  # closed->half 75%
+                st = 3
             elif o < 0.59:
-                st = 4  # real half
+                st = 4
             elif o < 0.72:
-                st = 5  # half->open 33%
+                st = 5
             elif o < 0.85:
-                st = 6  # half->open 67%
+                st = 6
             else:
-                st = 7  # real open
+                st = 7
         states.append(st)
         prev_state = st
 
@@ -661,8 +685,41 @@ def render_hyperframes_reel(
             mouth_states["11"] = "mouth_half_round_50.png"
             mouth_states["12"] = "mouth_round_open_33.png"
             mouth_states["13"] = "mouth_round_open_67.png"
-        visemes = _build_viseme_sequence(timed_turns, dev_env, float(total_dur), fps, has_round_o)
+        has_mbp = "mbp_closed" in ff and (asset_dir / ff["mbp_closed"]).exists()
+        if has_mbp:
+            arr_mbp = np.asarray(Image.open(asset_dir / ff["mbp_closed"]).convert("RGB"), dtype=np.float32)
+            _save_feathered_patch(arr_mbp, mouth_mask, proj_dir / "mouth_mbp_closed.png")
+            mouth_states["14"] = "mouth_mbp_closed.png"
+        has_fv = "fv_bite" in ff and (asset_dir / ff["fv_bite"]).exists()
+        if has_fv:
+            arr_fv = np.asarray(Image.open(asset_dir / ff["fv_bite"]).convert("RGB"), dtype=np.float32)
+            _save_feathered_patch(arr_fv, mouth_mask, proj_dir / "mouth_fv_bite.png")
+            mouth_states["15"] = "mouth_fv_bite.png"
+        has_ee = "ee_wide" in ff and (asset_dir / ff["ee_wide"]).exists()
+        if has_ee:
+            arr_ee = np.asarray(Image.open(asset_dir / ff["ee_wide"]).convert("RGB"), dtype=np.float32)
+            _save_feathered_patch(arr_ee, mouth_mask, proj_dir / "mouth_ee_wide.png")
+            mouth_states["16"] = "mouth_ee_wide.png"
+
+        visemes = _build_viseme_sequence(
+            timed_turns,
+            dev_env,
+            float(total_dur),
+            fps,
+            has_round_o,
+            has_mbp=has_mbp,
+            has_fv=has_fv,
+            has_ee=has_ee,
+        )
         eye_box = _save_feathered_patch(arr_blink, eye_mask, proj_dir / "eyes_blink.png")
+
+        brow_box: dict[str, Any] | None = None
+        if "brow_ask" in ff and (asset_dir / ff["brow_ask"]).exists() and meta.get("dev_brow_mask"):
+            bm = meta["dev_brow_mask"]
+            brow_mask = _make_ellipse_mask((w, h), float(bm["cx"]), float(bm["cy"]), float(bm["rx"]), float(bm["ry"]), float(bm.get("blur", 10.0)))
+            arr_brow = np.asarray(Image.open(asset_dir / ff["brow_ask"]).convert("RGB"), dtype=np.float32)
+            b_rect = _save_feathered_patch(arr_brow, brow_mask, proj_dir / "eyes_brow_ask.png")
+            brow_box = {**b_rect, "src": "eyes_brow_ask.png"}
 
         # Export independent feathered Dev hand/body pose patches
         dev_pose_boxes: dict[str, dict[str, Any]] = {}
@@ -702,6 +759,7 @@ def render_hyperframes_reel(
                 "mouth": mouth_box,
                 "mouthStates": mouth_states,
                 "eyes": eye_box,
+                "browAsk": brow_box,
                 "hasRoundO": has_round_o,
                 "devPoses": dev_pose_boxes,
                 "orbPoses": orb_pose_boxes,

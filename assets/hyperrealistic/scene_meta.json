@@ -2,14 +2,22 @@
   "canvas_size": [1080, 1920],
   "frames": {
     "closed": "frame_closed.png",
+    "mbp_closed": "frame_mbp_closed.png",
+    "fv_bite": "frame_fv_bite.png",
     "half": "frame_half.png",
+    "ee_wide": "frame_ee_wide.png",
     "round_o": "frame_round_o.png",
     "open": "frame_open.png",
     "blink": "frame_blink.png",
+    "brow_ask": "frame_brow_ask.png",
+    "arm_mid": "frame_arm_mid.png",
+    "two_hand": "frame_two_hand.png",
     "gesture_up": "frame_gesture_up.png",
     "listen_desk": "frame_listen_desk.png",
+    "desk_clasp": "frame_desk_clasp.png",
     "thinking": "frame_thinking.png",
     "thumbs_up": "frame_thumbs_up.png",
+    "point_cam": "frame_point_cam.png",
     "orb_happy": "frame_orb_happy.png",
     "orb_fins_out": "frame_orb_fins_out.png"
   },
@@ -24,11 +32,22 @@
     { "cx": 418.0, "cy": 917.0, "rx": 28.0, "ry": 24.0, "blur": 4.0 },
     { "cx": 498.0, "cy": 920.0, "rx": 21.0, "ry": 23.0, "blur": 4.0 }
   ],
+  "dev_brow_mask": {
+    "cx": 442.0,
+    "cy": 878.0,
+    "rx": 92.0,
+    "ry": 64.0,
+    "blur": 10.0
+  },
   "dev_poses": {
+    "arm_mid":     { "box": [0, 1085, 855, 1900], "feather": 24.0 },
+    "two_hand":    { "box": [0, 1085, 985, 1920], "feather": 24.0 },
     "gesture_up":  { "box": [0, 1085, 855, 1860], "feather": 24.0 },
     "listen_desk": { "box": [0, 1085, 855, 1860], "feather": 24.0 },
+    "desk_clasp":  { "box": [0, 1085, 855, 1920], "feather": 24.0 },
     "thinking":    { "box": [0, 1045, 855, 1860], "feather": 22.0 },
-    "thumbs_up":   { "box": [0, 760, 855, 1860],  "feather": 24.0 }
+    "thumbs_up":   { "box": [0, 760, 855, 1860],  "feather": 24.0 },
+    "point_cam":   { "box": [0, 660, 855, 1920],  "feather": 24.0 }
   },
   "orb": {
     "visor_glass_rgb": [13, 26, 32],
@@ -58,8 +77,8 @@
     }
   },
   "cameras": {
-    "wide": { "zoom_start": 1.00, "zoom_end": 1.03, "cx": 0.50, "cy": 0.50 },
-    "dev":  { "zoom_start": 1.44, "zoom_end": 1.49, "cx": 0.40, "cy": 0.52 },
-    "orb":  { "zoom_start": 1.54, "zoom_end": 1.59, "cx": 0.70, "cy": 0.44 }
+    "wide": { "zoom_start": 1.00, "zoom_end": 1.04, "cx": 0.50, "cy": 0.52 },
+    "dev":  { "zoom_start": 1.12, "zoom_end": 1.17, "cx": 0.44, "cy": 0.58 },
+    "orb":  { "zoom_start": 1.14, "zoom_end": 1.19, "cx": 0.56, "cy": 0.56 }
   }
 }

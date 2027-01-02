@@ -689,6 +689,7 @@
   const CHIN_SHADOW_BY_STATE = {
     0: 0, 1: 0.05, 2: 0.11, 3: 0.17, 4: 0.24, 5: 0.36, 6: 0.50, 7: 0.64,
     8: 0.14, 9: 0.28, 10: 0.36, 11: 0.30, 12: 0.46, 13: 0.56,
+    14: 0, 15: 0.14, 16: 0.34,
   };
   let activeMouthState = -1;
 
@@ -697,6 +698,22 @@
   eyesBlinkEl.style.top = ep.y + "px";
   eyesBlinkEl.style.width = ep.w + "px";
   eyesBlinkEl.style.height = ep.h + "px";
+
+  // Optional subtle raised-eyebrow patch for curious questions (mounted beneath blink mask)
+  let browAskEl = null;
+  if (DATA.patches.browAsk) {
+    const bs = DATA.patches.browAsk;
+    browAskEl = document.createElement("img");
+    browAskEl.src = bs.src;
+    browAskEl.className = "face-patch";
+    browAskEl.alt = "";
+    browAskEl.style.left = bs.x + "px";
+    browAskEl.style.top = bs.y + "px";
+    browAskEl.style.width = bs.w + "px";
+    browAskEl.style.height = bs.h + "px";
+    browAskEl.style.opacity = "0";
+    cameraEl.insertBefore(browAskEl, eyesBlinkEl);
+  }
 
   // Mount independent feathered Dev arm/body pose patches
   const devPoseEls = {};
@@ -710,8 +727,8 @@
     img.style.width = spec.w + "px";
     img.style.height = spec.h + "px";
     img.style.opacity = "0";
-    // thumbs_up includes warm smile, so mount above mouth/eyes patches
-    (name === "thumbs_up" ? devThumbsLayer : devPoseLayer).appendChild(img);
+    // Full-head outro poses (thumbs_up, point_cam) include warm smile, so mount above mouth/eyes patches
+    ((name === "thumbs_up" || name === "point_cam") ? devThumbsLayer : devPoseLayer).appendChild(img);
     devPoseEls[name] = img;
   });
 
@@ -903,46 +920,145 @@
     return u * u * u * (u * (u * 6 - 15) + 10);
   }
 
-  // Deterministic bidirectional pose timelines matching the calm reference pacing
-  const DEV_POSE_BEAT = 5.6;
-  const DEV_POSE_FADE = 0.78;
-  const ORB_POSE_FADE = 0.68;
-  const devPoseKeys = [{ t: 0, prev: "base", pose: "base" }];
-  const orbPoseKeys = [{ t: 0, prev: "base", pose: "base" }];
+  // Dynamic script-driven pose & expression choreography (computed per video from turns/words/punctuation)
+  const ORB_POSE_FADE = 0.38;
+  const hasDevPose = (name) => name === "base" || Boolean(devPoseEls[name]);
+  const isDeskPose = (name) => name === "listen_desk" || name === "desk_clasp";
+  const isRaisedPose = (name) => name === "base" || name === "gesture_up" || name === "two_hand" || name === "thinking";
+  const isFullHeadPose = (name) => name === "thumbs_up" || name === "point_cam";
+
+  const devPoseKeys = [{ t: 0, prev: "base", pose: "base", dur: 0.30 }];
+  const orbPoseKeys = [{ t: 0, prev: "base", pose: "base", dur: ORB_POSE_FADE }];
+  const browAskWindows = [];
   let lastDev = "base";
+  let lastDevT = -1;
   let lastOrb = "base";
-  DATA.turns.forEach((tr) => {
-    const isOut = (tr.card_type === "cta") || (tr.index === DATA.turns.length - 1);
-    const t0 = Math.max(0, tr.start - 0.14);
-    if (isOut) {
-      if (lastDev !== "thumbs_up") { devPoseKeys.push({ t: t0, prev: lastDev, pose: "thumbs_up" }); lastDev = "thumbs_up"; }
-      if (lastOrb !== "happy") { orbPoseKeys.push({ t: t0, prev: lastOrb, pose: "happy" }); lastOrb = "happy"; }
-    } else if (tr.speaker === "dev") {
-      const oPose = tr.index === 0 ? "base" : "happy";
-      if (lastOrb !== oPose) { orbPoseKeys.push({ t: t0, prev: lastOrb, pose: oPose }); lastOrb = oPose; }
-      const dStart = tr.start;
-      const dEnd = tr.end;
-      let beatIdx = 0;
-      for (let bt = dStart; bt < dEnd - 1.8; bt += DEV_POSE_BEAT, beatIdx++) {
-        const dp = (beatIdx % 2 === 1) ? "gesture_up" : "base";
-        const keyT = beatIdx === 0 ? t0 : bt;
-        if (lastDev !== dp) { devPoseKeys.push({ t: keyT, prev: lastDev, pose: dp }); lastDev = dp; }
+  let listenCount = 0;
+  let devSpeakCount = 0;
+
+  function pushDevPose(rawT, targetPose, dur) {
+    const resolved = hasDevPose(targetPose) ? targetPose : (targetPose === "desk_clasp" ? "listen_desk" : "base");
+    if (resolved === lastDev) return;
+    let t = Math.max(0, rawT);
+    if (lastDevT >= 0 && t < lastDevT + 0.34) t = lastDevT + 0.34;
+    // Physically step through arm_mid crisply whenever moving between desk height and raised chest height
+    const needsMid = hasDevPose("arm_mid") && resolved !== "arm_mid" && lastDev !== "arm_mid" && (
+      (isDeskPose(lastDev) && (isRaisedPose(resolved) || isFullHeadPose(resolved))) ||
+      (isRaisedPose(lastDev) && isDeskPose(resolved))
+    );
+    if (needsMid) {
+      devPoseKeys.push({ t, prev: lastDev, pose: "arm_mid", dur: 0.22 });
+      devPoseKeys.push({ t: t + 0.16, prev: "arm_mid", pose: resolved, dur: Math.min(0.28, Math.max(0.22, dur * 0.52)) });
+      lastDevT = t + 0.16;
+    } else {
+      devPoseKeys.push({ t, prev: lastDev, pose: resolved, dur: Math.min(0.38, dur) });
+      lastDevT = t;
+    }
+    lastDev = resolved;
+  }
+
+  function findScriptCue(tr, minFrac, maxFrac, wordRe, punctRe) {
+    const dur = Math.max(0.2, tr.end - tr.start);
+    const tMin = tr.start + dur * minFrac;
+    const tMax = tr.start + dur * maxFrac;
+    const words = Array.isArray(tr.words) && tr.words.length ? tr.words : null;
+    if (words) {
+      for (let i = 0; i < words.length; i++) {
+        const w = String(words[i][0] || "");
+        const ws = Number(words[i][1]);
+        if (ws < tMin || ws > tMax) continue;
+        if (wordRe && wordRe.test(w)) return ws;
+        if (punctRe && punctRe.test(w)) return Math.min(tMax, ws + 0.14);
       }
     } else {
-      // Calm resting hands on desk while listening (just like the reference video)
-      const dp = (tr.index >= 4) ? "thinking" : "listen_desk";
+      const tokens = String(tr.text || "").split(/\s+/).filter(Boolean);
+      for (let i = 0; i < tokens.length; i++) {
+        const w = tokens[i];
+        const ws = tr.start + dur * (i / Math.max(1, tokens.length));
+        if (ws < tMin || ws > tMax) continue;
+        if (wordRe && wordRe.test(w)) return ws;
+        if (punctRe && punctRe.test(w)) return Math.min(tMax, ws + 0.14);
+      }
+    }
+    return null;
+  }
+
+  DATA.turns.forEach((tr) => {
+    const dur = Math.max(0.2, tr.end - tr.start);
+    const isOut = (tr.card_type === "cta") || (tr.index === DATA.turns.length - 1);
+    const tLead = Math.max(0, tr.start - 0.24);
+    if (isOut) {
+      if (lastOrb !== "happy") { orbPoseKeys.push({ t: tLead, prev: lastOrb, pose: "happy", dur: ORB_POSE_FADE }); lastOrb = "happy"; }
+      const ctaT = findScriptCue(
+        tr,
+        0.18,
+        0.82,
+        /^(follow|save|bookmark|drop|thoughts|comment|comments|subscribe|like|share|take)\b/i,
+        null
+      ) || (tr.start + dur * 0.36);
+      // Warm calm lead-in before CTA trigger
+      if (ctaT > tr.start + 0.65 && tr.speaker !== "dev") {
+        pushDevPose(tLead, "desk_clasp", 0.50);
+      } else if (ctaT > tr.start + 0.65) {
+        pushDevPose(tLead, "base", 0.50);
+      }
+      const outroPose = hasDevPose("point_cam") ? ((tr.index % 2 === 1) ? "point_cam" : "thumbs_up") : "thumbs_up";
+      pushDevPose(Math.max(tr.start, ctaT - 0.12), outroPose, 0.52);
+    } else if (tr.speaker === "dev") {
+      const oPose = tr.index === 0 ? "base" : "happy";
+      if (lastOrb !== oPose) { orbPoseKeys.push({ t: tLead, prev: lastOrb, pose: oPose, dur: ORB_POSE_FADE }); lastOrb = oPose; }
+
+      const isQuestion = /\?/.test(tr.text || "") || /^(hey|wait|so|how|why|what|did|is|are|can|do)\b/i.test(String(tr.text || "").trim());
+      if (isQuestion && DATA.patches.browAsk) {
+        browAskWindows.push([tr.start + 0.15, Math.min(tr.end, tr.start + Math.max(1.8, dur * 0.85))]);
+      }
+
+      // Opening gesture: start smoothly in conversational open-palm (or arm_mid -> base if rising from desk)
+      const openPose = (devSpeakCount === 0) ? "base" : ((devSpeakCount % 2 === 1 && hasDevPose("two_hand")) ? "two_hand" : "base");
+      pushDevPose(tLead, openPose, 0.48);
+
+      // Dynamic mid-turn emphasis trigger from real script punctuation / cue words
+      if (dur >= 2.8) {
+        const cueT = findScriptCue(
+          tr,
+          0.26,
+          0.74,
+          /^(wait|really|actually|even|biggest|crazy|huge|never|automatically|not|how|why|what|mean|but|so)\b/i,
+          /[,?!—\.]/
+        ) || (tr.start + dur * 0.44);
+        const emphPose = (openPose === "two_hand")
+          ? "gesture_up"
+          : ((devSpeakCount % 2 === 0 && hasDevPose("two_hand")) ? "two_hand" : "gesture_up");
+        pushDevPose(cueT, emphPose, 0.50);
+        // On very long Dev turns (>6.8s), settle gently back to open-palm near ~76%
+        if (dur >= 6.8) {
+          pushDevPose(tr.start + dur * 0.76, "base", 0.50);
+        }
+      }
+      devSpeakCount++;
+    } else {
       const op = (tr.index % 4 === 1) ? "fins_out" : "happy";
-      if (lastDev !== dp) { devPoseKeys.push({ t: t0, prev: lastDev, pose: dp }); lastDev = dp; }
-      if (lastOrb !== op) { orbPoseKeys.push({ t: t0, prev: lastOrb, pose: op }); lastOrb = op; }
+      if (lastOrb !== op) { orbPoseKeys.push({ t: tLead, prev: lastOrb, pose: op, dur: ORB_POSE_FADE }); lastOrb = op; }
+      // Calm resting hands while listening (alternating warmly clasped desk_clasp & flat listen_desk)
+      const listenPose = (listenCount % 2 === 0 && hasDevPose("desk_clasp")) ? "desk_clasp" : "listen_desk";
+      pushDevPose(tLead, listenPose, 0.52);
+      // On longer Bujji answers (>= 4.8s), shift calmly once at clause midpoint so Dev stays attentive & alive
+      if (dur >= 4.8) {
+        const midCue = findScriptCue(tr, 0.40, 0.72, null, /[,?!—\.]/) || (tr.start + dur * 0.54);
+        const altListen = (listenCount % 2 === 0) ? "thinking" : "desk_clasp";
+        pushDevPose(midCue, altListen, 0.56);
+      }
+      listenCount++;
     }
   });
 
-  function samplePose(keys, t, fadeDur) {
+  function samplePose(keys, t, fallbackDur) {
     let k = keys[0];
     for (let i = 1; i < keys.length; i++) {
       if (t >= keys[i].t) k = keys[i]; else break;
     }
-    const p = smootherstep((t - k.t) / fadeDur);
+    const dur = k.dur || fallbackDur;
+    const p = smootherstep((t - k.t) / dur);
     return { prev: k.prev, pose: k.pose, p };
   }
 
@@ -966,19 +1082,19 @@
     const turnProg = Math.max(0, Math.min(1, (t - turn.start) / turnDur));
     const turnAge = Math.max(0, t - turn.start);
 
-    // 1b) Smooth bidirectional Dev hand & Orb pose choreography (0.65s / 0.58s smootherstep)
-    const devP = samplePose(devPoseKeys, t, DEV_POSE_FADE);
+    // 1b) Dynamic script-driven Dev hand & Orb pose choreography (physical arm_mid steps)
+    const devP = samplePose(devPoseKeys, t, 0.50);
     const orbP = samplePose(orbPoseKeys, t, ORB_POSE_FADE);
     const targetDevPose = devP.pose;
     const targetOrbPose = orbP.pose;
 
-    let thumbsW = 0;
+    let fullHeadOutroW = 0;
     Object.entries(devPoseEls).forEach(([name, el]) => {
       let w = 0;
       if (name === devP.pose) w += devP.p;
       if (name === devP.prev && devP.prev !== devP.pose) w += (1 - devP.p);
       w = Math.max(0, Math.min(1, w));
-      if (name === "thumbs_up") thumbsW = w;
+      if (isFullHeadPose(name)) fullHeadOutroW = Math.max(fullHeadOutroW, w);
       el.style.opacity = w.toFixed(3);
     });
     Object.entries(orbPoseEls).forEach(([name, el]) => {
@@ -989,7 +1105,7 @@
       el.style.opacity = w.toFixed(3);
     });
 
-    // Anchor live 9-bar cyan waveform & flat idle line to active orb pose visor center (smoothly lerped)
+    // Anchor live SVG cyan waveform & flat idle line to active orb pose visor center (smoothly lerped)
     const wcFrom = (orbP.prev !== "base" && orbWaveCenters[orbP.prev]) ? orbWaveCenters[orbP.prev] : orb.waveform_center;
     const wcTo = (orbP.pose !== "base" && orbWaveCenters[orbP.pose]) ? orbWaveCenters[orbP.pose] : orb.waveform_center;
     const curWC = [
@@ -1001,8 +1117,22 @@
     waveEl.style.left = curWC[0].toFixed(2) + "px";
     waveEl.style.top = curWC[1].toFixed(2) + "px";
 
-    // 2) Pixel-locked 14-state Dev lip sync (voiced-energy-warped espeak-ng IPA, strictly 1 opaque patch)
-    const showThumbs = (thumbsW >= 0.45 && Boolean(devPoseEls.thumbs_up));
+    // 2) Pixel-locked 17-state Dev lip sync (voiced-energy-warped espeak-ng IPA + real M/B/P, F/V, EE)
+    const showThumbs = (fullHeadOutroW >= 0.45);
+    let browW = 0;
+    if (browAskEl && !showThumbs) {
+      for (let bi = 0; bi < browAskWindows.length; bi++) {
+        const [bs, be] = browAskWindows[bi];
+        if (t >= bs && t <= be) {
+          const fiIn = smoothstep(Math.min(1, (t - bs) / 0.35));
+          const fiOut = smoothstep(Math.min(1, (be - t) / 0.45));
+          browW = Math.max(browW, Math.min(fiIn, fiOut));
+        }
+      }
+      browAskEl.style.opacity = (browW * 0.88).toFixed(3);
+    } else if (browAskEl) {
+      browAskEl.style.opacity = "0";
+    }
     let vState = 0;
     if (!showThumbs) {
       if (visemesArr && visemesArr.length) {
