@@ -661,14 +661,14 @@
 
   function renderAtTime(rawT) {
     const t = Math.max(0, Math.min(DATA.totalDuration, Number(rawT) || 0));
-    const fi = Math.min(DATA.devEnv.length - 1, Math.max(0, Math.round(t * DATA.fps)));
+    const fi = Math.min(DATA.devEnv.length - 1, Math.max(0, Math.floor(t * DATA.fps + 0.001)));
     const dEnv = DATA.devEnv[fi] || 0;
     const oEnv = DATA.orbEnv[fi] || 0;
 
-    // 1) Active dialogue turn lookup
+    // 1) Active dialogue turn lookup (tight 40ms lead so camera/card match speech)
     let turn = DATA.turns[0];
     for (let i = 0; i < DATA.turns.length; i++) {
-      if (t >= DATA.turns[i].start - 0.14) turn = DATA.turns[i];
+      if (t >= DATA.turns[i].start - 0.04) turn = DATA.turns[i];
     }
     const turnDur = Math.max(0.2, turn.end - turn.start);
     const turnProg = Math.max(0, Math.min(1, (t - turn.start) / turnDur));

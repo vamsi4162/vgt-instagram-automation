@@ -16,7 +16,7 @@
   "video": {
     "engine": "hyperframes",
     "hyperframes_dir": "assets/hyperrealistic",
-    "hyperframes_base_video": "assets/hyperrealistic/MXClip_gemini_generated_video_a6f7ab63_2027_01_02_19_39_22.mp4",
+    "hyperframes_base_video": "",
     "hyperframes_shots": {
       "dev": [0.0, 3.85],
       "orb": [5.0, 9.95],
@@ -34,7 +34,8 @@
     "kokoro_voice": "am_puck",
     "kokoro_speed": 1.15,
     "dev_voice": "am_puck",
-    "dev_speed": 1.15,
+    "dev_speed": 1.14,
+    "dev_pitch_semitones": 2.2,
     "dev_edge_voice": "en-US-BrianNeural",
     "orb_voice": "af_heart",
     "orb_speed": 1.16,

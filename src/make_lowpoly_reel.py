@@ -257,6 +257,35 @@ def _synthesize_speaker_turn(
     raise RuntimeError(f"All TTS engines failed on turn {idx} ({speaker}): {text[:60]}")
 
 
+def _apply_pitch_shift(
+    samples: np.ndarray,
+    semitones: float,
+    ffmpeg_exe: str,
+    out_dir: Path,
+    tag: str,
+    sr: int = 24000,
+) -> np.ndarray:
+    """Shift pitch slightly (duration-preserving via asetrate + aresample + atempo)."""
+    if abs(semitones) < 0.05 or len(samples) < int(sr * 0.15):
+        return samples
+    ratio = float(2.0 ** (semitones / 12.0))
+    # Clamp atempo chain cleanly (ratio is ~0.5..2.0 for normal voice adjustments)
+    in_wav = out_dir / f"lp_pitch_in_{tag}.wav"
+    out_wav = out_dir / f"lp_pitch_out_{tag}.wav"
+    _write_wav_int16(in_wav, samples, sr)
+    af = f"asetrate={int(round(sr * ratio))},aresample={sr},atempo={1.0 / ratio:.6f}"
+    res = subprocess.run(
+        [ffmpeg_exe, "-y", "-i", str(in_wav), "-af", af, "-ar", str(sr), "-ac", "1", str(out_wav)],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0 or not out_wav.exists():
+        print(f"[lowpoly-tts] pitch shift skipped ({res.returncode}): {res.stderr[-200:]}")
+        return samples
+    shifted = _decode_to_float_mono(ffmpeg_exe, out_wav, sr=sr)
+    return shifted if len(shifted) > int(sr * 0.15) else samples
+
+
 def _compute_smooth_envelope(
     track: np.ndarray,
     sr: int,
@@ -324,8 +353,9 @@ def _build_dialogue_audio(
     sr = 24000
     kokoro = _init_kokoro()
     lead_pad = int(sr * 0.35)
-    inter_pause = int(sr * 0.24)
+    inter_pause = int(sr * 0.38)
     outro_tail = int(sr * 1.45)
+    dev_pitch = float(config.get("video", {}).get("dev_pitch_semitones", 0.0))
 
     dev_chunks: list[np.ndarray] = [np.zeros(lead_pad, dtype=np.float32)]
     orb_chunks: list[np.ndarray] = [np.zeros(lead_pad, dtype=np.float32)]
@@ -339,6 +369,10 @@ def _build_dialogue_audio(
         seg_samples = _synthesize_speaker_turn(
             tts_text, i, speaker, config, kokoro, ffmpeg_exe, out_dir, sr=sr
         )
+        if speaker == "dev" and abs(dev_pitch) >= 0.05:
+            seg_samples = _apply_pitch_shift(
+                seg_samples, dev_pitch, ffmpeg_exe, out_dir, f"{i}_dev", sr=sr
+            )
         peak = float(np.max(np.abs(seg_samples))) or 1.0
         seg_samples = (seg_samples / peak) * 0.88
         silence = np.zeros(len(seg_samples), dtype=np.float32)
@@ -398,9 +432,22 @@ def _build_dialogue_audio(
 
     dev_env = _compute_smooth_envelope(dev_track, sr, fps, num_frames, attack=0.20, release=0.11)
     orb_env = _compute_smooth_envelope(orb_track, sr, fps, num_frames, attack=0.20, release=0.11)
+    # Strictly gate each speaker's envelope so moving-average smoothing never bleeds across turns
+    dev_gate = np.zeros(num_frames, dtype=np.float32)
+    orb_gate = np.zeros(num_frames, dtype=np.float32)
+    for tr in timed_turns:
+        f0 = max(0, int(math.floor(tr.start * fps)))
+        f1 = min(num_frames, int(math.ceil(tr.end * fps)))
+        if tr.speaker == "dev":
+            dev_gate[f0:f1] = 1.0
+        else:
+            orb_gate[f0:f1] = 1.0
+    dev_env = dev_env * dev_gate
+    orb_env = orb_env * orb_gate
     print(
         f"[lowpoly-tts] Built {len(timed_turns)} dialogue turns "
-        f"({'Kokoro' if kokoro else 'backup TTS'}) | total={total_dur:.2f}s | frames={num_frames} @ {fps}fps"
+        f"({'Kokoro' if kokoro else 'backup TTS'}, dev_pitch={dev_pitch:+.1f}st) | "
+        f"total={total_dur:.2f}s | frames={num_frames} @ {fps}fps"
     )
     return master_wav, timed_turns, total_dur, dev_env, orb_env
 
