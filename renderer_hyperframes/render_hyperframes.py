@@ -259,17 +259,24 @@ def _save_feathered_rect_patch(
     return {"x": x0, "y": y0, "w": pw, "h": ph}
 
 
-# 8-state crisp mouth rig indices:
-# 0=closed (base), 1=half_soft, 2=half, 3=half_open, 4=round_soft, 5=round_o, 6=round_open, 7=open
+# 14-state dense linear-light mouth rig indices:
+# Open track (0..7): 0=closed, 1=open_25, 2=open_50, 3=open_75, 4=half, 5=half_open_33, 6=half_open_67, 7=open
+# Round track (8..13): 8=round_35, 9=round_70, 10=round_o, 11=half_round_50, 12=round_open_33, 13=round_open_67
 _VISEME_STATE_NAMES = [
     "closed",
-    "half_soft",
+    "open_25",
+    "open_50",
+    "open_75",
     "half",
-    "half_open",
-    "round_soft",
-    "round_o",
-    "round_open",
+    "half_open_33",
+    "half_open_67",
     "open",
+    "round_35",
+    "round_70",
+    "round_o",
+    "half_round_50",
+    "round_open_33",
+    "round_open_67",
 ]
 
 
@@ -310,17 +317,17 @@ def _text_to_viseme_timeline(text: str) -> list[tuple[str, float]]:
                 i += 1
                 continue
             if ch == " ":
-                seq.append(("closed", 0.32))
+                seq.append(("half_soft", 0.24))
                 i += 1
                 continue
             if pair in ("aʊ", "oʊ"):
-                seq.append(("open" if pair == "aʊ" else "round_o", 0.90))
-                seq.append(("round_o", 0.80))
+                seq.append(("open" if pair == "aʊ" else "round_o", 0.95))
+                seq.append(("round_o", 0.85))
                 i += 2
                 continue
             if pair in ("aɪ", "eɪ", "ɔɪ"):
                 seq.append(("round_o" if pair == "ɔɪ" else "open", 0.90))
-                seq.append(("half", 0.70))
+                seq.append(("half", 0.72))
                 i += 2
                 continue
             if pair in ("tʃ", "dʒ"):
@@ -328,28 +335,28 @@ def _text_to_viseme_timeline(text: str) -> list[tuple[str, float]]:
                 i += 2
                 continue
             if ch in ("p", "b", "m"):
-                seq.append(("closed", 0.62))
+                seq.append(("closed", 0.72))
             elif ch in ("u", "ʊ", "o", "ɔ", "w"):
-                seq.append(("round_o", 1.15))
+                seq.append(("round_o", 1.25))
             elif ch in ("ɑ", "a", "æ", "ʌ", "ɛ", "ɜ"):
-                seq.append(("open", 1.25))
+                seq.append(("open", 1.30))
             elif ch in ("i", "ɪ", "e", "ə", "j"):
-                seq.append(("half", 1.0))
+                seq.append(("half", 1.00))
             elif ch in ("f", "v", "θ", "ð", "s", "z", "ʃ", "ʒ"):
                 seq.append(("half", 0.72))
             else:
-                seq.append(("half", 0.58))
+                seq.append(("half", 0.56))
             i += 1
     else:
         for ch in text.lower():
             if ch in ("p", "b", "m"):
-                seq.append(("closed", 0.62))
+                seq.append(("closed", 0.70))
             elif ch in ("o", "u", "w"):
-                seq.append(("round_o", 1.12))
+                seq.append(("round_o", 1.20))
             elif ch in ("a", "e"):
-                seq.append(("open", 1.18))
+                seq.append(("open", 1.25))
             elif ch == " ":
-                seq.append(("closed", 0.30))
+                seq.append(("half_soft", 0.22))
             elif ch.isalpha():
                 seq.append(("half", 0.72))
     return seq or [("half", 1.0)]
@@ -362,12 +369,12 @@ def _build_viseme_sequence(
     fps: int,
     has_round_o: bool,
 ) -> list[int]:
-    """Generate snappy frame-exact 8-state viseme IDs locked to real speech energy & IPA phonemes."""
+    """Generate smooth, zero-drift 14-state visemes by warping IPA phonemes onto real voiced energy."""
     num_frames = len(dev_env)
-    # Build raw target class per frame from spoken turn phoneme timelines
-    # Channels: 0=closed, 1=half, 2=round_o, 3=open
-    target_w = np.zeros((num_frames, 4), dtype=np.float32)
-    target_w[:, 0] = 1.0
+    # Continuous phoneme shape targets per frame (0=closed, 1=openness, 2=roundness)
+    target_open = np.zeros(num_frames, dtype=np.float32)
+    target_round = np.zeros(num_frames, dtype=np.float32)
+    bilabial_mask = np.zeros(num_frames, dtype=np.float32)
 
     for tr in timed_turns:
         if tr.speaker != "dev":
@@ -375,76 +382,144 @@ def _build_viseme_sequence(
         tts = getattr(tr, "tts_text", None) or tr.text
         seq = _text_to_viseme_timeline(tts)
         tot_rel = sum(d for _, d in seq) or 1.0
-        turn_dur = max(0.05, float(tr.end) - float(tr.start))
-        cursor = float(tr.start)
+        f0 = max(0, int(math.floor(float(tr.start) * fps)))
+        f1 = min(num_frames, int(math.ceil(float(tr.end) * fps)))
+        span = f1 - f0
+        if span <= 1:
+            continue
+
+        # Cumulative voiced-energy warp so intra-sentence pauses freeze phoneme clock (no drift!)
+        turn_env = dev_env[f0:f1].astype(np.float32)
+        activity = np.maximum(0.0, turn_env - 0.065)
+        # Keep slight floor during brief consonant dips so phoneme clock keeps moving smoothly
+        activity = np.where(turn_env > 0.045, activity + 0.025, 0.0)
+        cum = np.cumsum(activity)
+        total_act = float(cum[-1]) if len(cum) else 0.0
+        if total_act > 1e-4:
+            norm_cum = cum / total_act
+        else:
+            norm_cum = np.linspace(0.0, 1.0, span, dtype=np.float32)
+
+        rel_pos = 0.0
         for vcls, rel in seq:
-            vdur = turn_dur * (rel / tot_rel)
-            f0 = max(0, int(math.floor(cursor * fps)))
-            f1 = min(num_frames, int(math.ceil((cursor + vdur) * fps)))
-            if f1 > f0:
-                target_w[f0:f1] = 0.0
-                if vcls == "closed":
-                    target_w[f0:f1, 0] = 1.0
-                elif vcls == "round_o" and has_round_o:
-                    target_w[f0:f1, 2] = 1.0
-                elif vcls == "open":
-                    target_w[f0:f1, 3] = 1.0
-                else:
-                    target_w[f0:f1, 1] = 1.0
-            cursor += vdur
+            p0 = rel_pos / tot_rel
+            rel_pos += rel
+            p1 = rel_pos / tot_rel
+            i0 = int(np.searchsorted(norm_cum, p0, side="left"))
+            i1 = int(np.searchsorted(norm_cum, p1, side="right"))
+            i0 = max(0, min(span - 1, i0))
+            i1 = max(i0 + 1, min(span, i1))
+            if vcls == "closed":
+                target_open[f0 + i0 : f0 + i1] = 0.0
+                target_round[f0 + i0 : f0 + i1] = 0.0
+                bilabial_mask[f0 + i0 : f0 + i1] = 1.0
+            elif vcls == "round_o" and has_round_o:
+                target_open[f0 + i0 : f0 + i1] = 0.56
+                target_round[f0 + i0 : f0 + i1] = 1.0
+            elif vcls == "open":
+                target_open[f0 + i0 : f0 + i1] = 1.0
+                target_round[f0 + i0 : f0 + i1] = 0.0
+            elif vcls == "half_soft":
+                target_open[f0 + i0 : f0 + i1] = 0.28
+                target_round[f0 + i0 : f0 + i1] = 0.0
+            else:
+                target_open[f0 + i0 : f0 + i1] = 0.56
+                target_round[f0 + i0 : f0 + i1] = 0.0
 
-    # Snappy 60 fps asymmetric smoothing (fast lip closure on B/P/M & crisp vowel opens)
-    sm = np.zeros_like(target_w)
-    prev = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
-    atk = 0.46 if fps >= 50 else 0.62
-    rel = 0.36 if fps >= 50 else 0.50
-    for fi in range(num_frames):
-        raw = target_w[fi]
-        coeff = np.where(raw > prev, atk, rel).astype(np.float32)
-        prev = prev + coeff * (raw - prev)
-        sm[fi] = prev
-
-    # Map smoothed phoneme target + live RMS loudness -> single crisp discrete state (0..7)
-    states: list[int] = []
+    # Combine energy-warped phoneme target with real RMS loudness so silence & dips close naturally
+    raw_open = np.zeros(num_frames, dtype=np.float32)
+    raw_round = np.zeros(num_frames, dtype=np.float32)
     for fi in range(num_frames):
         e = float(dev_env[fi])
-        if e < 0.065:
-            states.append(0)
+        if e < 0.08:
+            raw_open[fi] = 0.0
+            raw_round[fi] = 0.0
             continue
-        w_c, w_h, w_r, w_o = float(sm[fi, 0]), float(sm[fi, 1]), float(sm[fi, 2]), float(sm[fi, 3])
-        # Bilabial closure: snap decisively closed/half_soft even when voice carries loudness
-        if w_c > 0.48:
-            states.append(0 if w_c > 0.64 else 1)
-            continue
-        # Rounded vowels / glides (O, U, W)
-        if has_round_o and w_r > 0.36 and w_r >= w_o * 0.85:
-            if e < 0.24:
-                states.append(1)
-            elif e < 0.46 or w_r < 0.56:
-                states.append(4)  # round_soft
-            elif e < 0.78:
-                states.append(5)  # round_o
-            else:
-                states.append(6)  # round_open
-            continue
-        # Open vowels (A, I, E, AH)
-        if w_o > 0.34:
-            if e < 0.20:
-                states.append(1)  # half_soft
-            elif e < 0.38:
-                states.append(2)  # half
-            elif e < 0.62:
-                states.append(3)  # half_open
-            else:
-                states.append(7)  # open
-            continue
-        # Mid / consonants / fricatives
-        if e < 0.22:
-            states.append(1)  # half_soft
-        elif e < 0.64:
-            states.append(2)  # half
+        # Compress RMS loudness smoothly into [0..1] jaw amplitude
+        loud = min(1.0, max(0.0, (e - 0.08) / 0.60))
+        if bilabial_mask[fi] > 0.5:
+            raw_open[fi] = 0.06 * loud
+            raw_round[fi] = 0.0
         else:
-            states.append(3)  # half_open
+            # Blend syllable loudness with IPA openness so vowels open fully & consonants stay tighter
+            raw_open[fi] = loud * (0.42 + 0.58 * float(target_open[fi]))
+            raw_round[fi] = float(target_round[fi]) * min(1.0, loud * 1.15)
+
+    # Human-paced 60 fps exponential smoothing (time constants: open ~65ms, close ~85ms, round ~80ms)
+    dt = 1.0 / max(1.0, float(fps))
+    a_open = 1.0 - math.exp(-dt / 0.065)
+    a_close = 1.0 - math.exp(-dt / 0.085)
+    a_round = 1.0 - math.exp(-dt / 0.080)
+
+    sm_open = np.zeros(num_frames, dtype=np.float32)
+    sm_round = np.zeros(num_frames, dtype=np.float32)
+    po = 0.0
+    pr = 0.0
+    for fi in range(num_frames):
+        to = float(raw_open[fi])
+        po = po + (a_open if to > po else a_close) * (to - po)
+        tr_v = float(raw_round[fi])
+        pr = pr + a_round * (tr_v - pr)
+        # Settle crisply closed in real breath pauses and inter-turn silence
+        if float(dev_env[fi]) < 0.045:
+            po *= 0.72
+            pr *= 0.72
+        sm_open[fi] = po
+        sm_round[fi] = pr
+
+    # 3-tap box pass for velvet-smooth frame-to-frame derivative
+    if num_frames >= 3:
+        k = np.array([0.25, 0.5, 0.25], dtype=np.float32)
+        sm_open = np.convolve(sm_open, k, mode="same")
+        sm_round = np.convolve(sm_round, k, mode="same")
+
+    # Map continuous (open, round) -> 14 dense discrete frames with hysteresis + anti-chatter dwell
+    states: list[int] = []
+    prev_state = 0
+    for fi in range(num_frames):
+        o = float(sm_open[fi])
+        r = float(sm_round[fi])
+        if o < 0.055 and float(dev_env[fi]) < 0.06:
+            st = 0
+        elif has_round_o and (r > 0.44 or (prev_state in (8, 9, 10, 11, 12, 13) and r > 0.34)):
+            # Rounded track (8..13)
+            if o < 0.14:
+                st = 0
+            elif o < 0.32:
+                st = 8  # closed->round 35%
+            elif o < 0.48:
+                st = 11 if r < 0.62 else 9  # half<->round 50% or closed->round 70%
+            elif o < 0.68:
+                st = 10  # real round_o
+            elif o < 0.84:
+                st = 12  # round->open 33%
+            else:
+                st = 13  # round->open 67%
+        else:
+            # Open track (0..7)
+            if o < 0.09:
+                st = 0
+            elif o < 0.21:
+                st = 1  # closed->half 25%
+            elif o < 0.33:
+                st = 2  # closed->half 50%
+            elif o < 0.46:
+                st = 3  # closed->half 75%
+            elif o < 0.59:
+                st = 4  # real half
+            elif o < 0.72:
+                st = 5  # half->open 33%
+            elif o < 0.85:
+                st = 6  # half->open 67%
+            else:
+                st = 7  # real open
+        states.append(st)
+        prev_state = st
+
+    # Suppress single-frame micro-flicker (replace isolated A-B-A blips with A)
+    for fi in range(1, num_frames - 1):
+        if states[fi] != states[fi - 1] and states[fi - 1] == states[fi + 1]:
+            states[fi] = states[fi - 1]
     return states
 
 
@@ -556,24 +631,36 @@ def render_hyperframes_reel(
         eye_mask = _make_combined_eye_mask((w, h), list(meta["dev_eye_masks"]))
 
         mouth_box = _save_feathered_patch(arr_half, mouth_mask, proj_dir / "mouth_half.png")
-        _save_feathered_patch(_linear_blend(arr_closed, arr_half, 0.48), mouth_mask, proj_dir / "mouth_half_soft.png")
-        _save_feathered_patch(_linear_blend(arr_half, arr_open, 0.50), mouth_mask, proj_dir / "mouth_half_open.png")
+        _save_feathered_patch(_linear_blend(arr_closed, arr_half, 0.25), mouth_mask, proj_dir / "mouth_open_25.png")
+        _save_feathered_patch(_linear_blend(arr_closed, arr_half, 0.50), mouth_mask, proj_dir / "mouth_open_50.png")
+        _save_feathered_patch(_linear_blend(arr_closed, arr_half, 0.75), mouth_mask, proj_dir / "mouth_open_75.png")
+        _save_feathered_patch(_linear_blend(arr_half, arr_open, 0.33), mouth_mask, proj_dir / "mouth_half_open_33.png")
+        _save_feathered_patch(_linear_blend(arr_half, arr_open, 0.67), mouth_mask, proj_dir / "mouth_half_open_67.png")
         _save_feathered_patch(arr_open, mouth_mask, proj_dir / "mouth_open.png")
         has_round_o = "round_o" in ff and (asset_dir / ff["round_o"]).exists()
         mouth_states: dict[str, str] = {
-            "1": "mouth_half_soft.png",
-            "2": "mouth_half.png",
-            "3": "mouth_half_open.png",
+            "1": "mouth_open_25.png",
+            "2": "mouth_open_50.png",
+            "3": "mouth_open_75.png",
+            "4": "mouth_half.png",
+            "5": "mouth_half_open_33.png",
+            "6": "mouth_half_open_67.png",
             "7": "mouth_open.png",
         }
         if has_round_o:
             arr_round_o = np.asarray(Image.open(asset_dir / ff["round_o"]).convert("RGB"), dtype=np.float32)
-            _save_feathered_patch(_linear_blend(arr_half, arr_round_o, 0.52), mouth_mask, proj_dir / "mouth_round_soft.png")
+            _save_feathered_patch(_linear_blend(arr_closed, arr_round_o, 0.35), mouth_mask, proj_dir / "mouth_round_35.png")
+            _save_feathered_patch(_linear_blend(arr_closed, arr_round_o, 0.70), mouth_mask, proj_dir / "mouth_round_70.png")
             _save_feathered_patch(arr_round_o, mouth_mask, proj_dir / "mouth_round_o.png")
-            _save_feathered_patch(_linear_blend(arr_round_o, arr_open, 0.45), mouth_mask, proj_dir / "mouth_round_open.png")
-            mouth_states["4"] = "mouth_round_soft.png"
-            mouth_states["5"] = "mouth_round_o.png"
-            mouth_states["6"] = "mouth_round_open.png"
+            _save_feathered_patch(_linear_blend(arr_half, arr_round_o, 0.50), mouth_mask, proj_dir / "mouth_half_round_50.png")
+            _save_feathered_patch(_linear_blend(arr_round_o, arr_open, 0.33), mouth_mask, proj_dir / "mouth_round_open_33.png")
+            _save_feathered_patch(_linear_blend(arr_round_o, arr_open, 0.67), mouth_mask, proj_dir / "mouth_round_open_67.png")
+            mouth_states["8"] = "mouth_round_35.png"
+            mouth_states["9"] = "mouth_round_70.png"
+            mouth_states["10"] = "mouth_round_o.png"
+            mouth_states["11"] = "mouth_half_round_50.png"
+            mouth_states["12"] = "mouth_round_open_33.png"
+            mouth_states["13"] = "mouth_round_open_67.png"
         visemes = _build_viseme_sequence(timed_turns, dev_env, float(total_dur), fps, has_round_o)
         eye_box = _save_feathered_patch(arr_blink, eye_mask, proj_dir / "eyes_blink.png")
 

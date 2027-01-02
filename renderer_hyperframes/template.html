@@ -686,7 +686,10 @@
     mouthStateEls[String(stateId)] = img;
   });
   const visemesArr = Array.isArray(DATA.visemes) ? DATA.visemes : null;
-  const CHIN_SHADOW_BY_STATE = { 0: 0, 1: 0.08, 2: 0.15, 3: 0.35, 4: 0.25, 5: 0.35, 6: 0.52, 7: 0.65 };
+  const CHIN_SHADOW_BY_STATE = {
+    0: 0, 1: 0.05, 2: 0.11, 3: 0.17, 4: 0.24, 5: 0.36, 6: 0.50, 7: 0.64,
+    8: 0.14, 9: 0.28, 10: 0.36, 11: 0.30, 12: 0.46, 13: 0.56,
+  };
   let activeMouthState = -1;
 
   const ep = DATA.patches.eyes;
@@ -760,13 +763,17 @@
   const waveEl = document.getElementById("orb-wave");
   waveEl.style.left = wcx + "px";
   waveEl.style.top = wcy + "px";
-  const barEls = [];
-  for (let i = 0; i < 9; i++) {
-    const b = document.createElement("div");
-    b.className = "wave-bar";
-    waveEl.appendChild(b);
-    barEls.push(b);
-  }
+  waveEl.style.width = "88px";
+  waveEl.style.height = "46px";
+  waveEl.style.display = "block";
+  waveEl.innerHTML = `<svg width="88" height="46" viewBox="0 0 88 46" style="overflow:visible;filter:drop-shadow(0 0 6px rgba(45,212,191,0.95)) drop-shadow(0 0 12px rgba(152,245,250,0.65));">
+    <path id="orb-wave-top" fill="none" stroke="#98f5fa" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" d="M6,23 L82,23"/>
+    <path id="orb-wave-bot" fill="none" stroke="#98f5fa" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.9" d="M6,23 L82,23"/>
+    <path id="orb-wave-core" fill="none" stroke="#e0fdff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" d="M6,23 L82,23"/>
+  </svg>`;
+  const waveTopPath = document.getElementById("orb-wave-top");
+  const waveBotPath = document.getElementById("orb-wave-bot");
+  const waveCorePath = document.getElementById("orb-wave-core");
 
   // Deterministic floating studio dust motes (NO Math.random!)
   const dustLayer = document.getElementById("dust-layer");
@@ -891,6 +898,54 @@
       </div>`;
   }
 
+  function smootherstep(x) {
+    const u = Math.max(0, Math.min(1, x));
+    return u * u * u * (u * (u * 6 - 15) + 10);
+  }
+
+  // Deterministic bidirectional pose timelines matching the calm reference pacing
+  const DEV_POSE_BEAT = 5.6;
+  const DEV_POSE_FADE = 0.78;
+  const ORB_POSE_FADE = 0.68;
+  const devPoseKeys = [{ t: 0, prev: "base", pose: "base" }];
+  const orbPoseKeys = [{ t: 0, prev: "base", pose: "base" }];
+  let lastDev = "base";
+  let lastOrb = "base";
+  DATA.turns.forEach((tr) => {
+    const isOut = (tr.card_type === "cta") || (tr.index === DATA.turns.length - 1);
+    const t0 = Math.max(0, tr.start - 0.14);
+    if (isOut) {
+      if (lastDev !== "thumbs_up") { devPoseKeys.push({ t: t0, prev: lastDev, pose: "thumbs_up" }); lastDev = "thumbs_up"; }
+      if (lastOrb !== "happy") { orbPoseKeys.push({ t: t0, prev: lastOrb, pose: "happy" }); lastOrb = "happy"; }
+    } else if (tr.speaker === "dev") {
+      const oPose = tr.index === 0 ? "base" : "happy";
+      if (lastOrb !== oPose) { orbPoseKeys.push({ t: t0, prev: lastOrb, pose: oPose }); lastOrb = oPose; }
+      const dStart = tr.start;
+      const dEnd = tr.end;
+      let beatIdx = 0;
+      for (let bt = dStart; bt < dEnd - 1.8; bt += DEV_POSE_BEAT, beatIdx++) {
+        const dp = (beatIdx % 2 === 1) ? "gesture_up" : "base";
+        const keyT = beatIdx === 0 ? t0 : bt;
+        if (lastDev !== dp) { devPoseKeys.push({ t: keyT, prev: lastDev, pose: dp }); lastDev = dp; }
+      }
+    } else {
+      // Calm resting hands on desk while listening (just like the reference video)
+      const dp = (tr.index >= 4) ? "thinking" : "listen_desk";
+      const op = (tr.index % 4 === 1) ? "fins_out" : "happy";
+      if (lastDev !== dp) { devPoseKeys.push({ t: t0, prev: lastDev, pose: dp }); lastDev = dp; }
+      if (lastOrb !== op) { orbPoseKeys.push({ t: t0, prev: lastOrb, pose: op }); lastOrb = op; }
+    }
+  });
+
+  function samplePose(keys, t, fadeDur) {
+    let k = keys[0];
+    for (let i = 1; i < keys.length; i++) {
+      if (t >= keys[i].t) k = keys[i]; else break;
+    }
+    const p = smootherstep((t - k.t) / fadeDur);
+    return { prev: k.prev, pose: k.pose, p };
+  }
+
   let currentTurnIdx = -1;
   let currentSubKey = "";
   const taper = [0.42, 0.65, 0.86, 0.96, 1.0, 0.96, 0.86, 0.65, 0.42];
@@ -911,49 +966,43 @@
     const turnProg = Math.max(0, Math.min(1, (t - turn.start) / turnDur));
     const turnAge = Math.max(0, t - turn.start);
 
-    // 1b) Dynamic Dev & Orb pose choreography matching the speaker & turn
-    const isOutro = (turn.card_type === "cta") || (turn.index === DATA.turns.length - 1);
-    let targetDevPose = "base";
-    let targetOrbPose = "base";
-    if (isOutro) {
-      targetDevPose = "thumbs_up";
-      targetOrbPose = "happy";
-    } else if (turn.speaker === "dev") {
-      // Alternate open-palm & raised-hand explaining gesture mid-turn for natural motion
-      const beat = Math.floor(turnAge / 2.2) % 2;
-      targetDevPose = beat === 1 ? "gesture_up" : "base";
-      targetOrbPose = turn.index === 0 ? "base" : "happy";
-    } else {
-      // Dev lowers hands to desk OR touches chin thinking while listening to Bujji
-      targetDevPose = (turn.index % 4 === 1) ? "listen_desk" : "thinking";
-      targetOrbPose = (turn.index % 4 === 1) ? "fins_out" : "happy";
-    }
+    // 1b) Smooth bidirectional Dev hand & Orb pose choreography (0.65s / 0.58s smootherstep)
+    const devP = samplePose(devPoseKeys, t, DEV_POSE_FADE);
+    const orbP = samplePose(orbPoseKeys, t, ORB_POSE_FADE);
+    const targetDevPose = devP.pose;
+    const targetOrbPose = orbP.pose;
 
+    let thumbsW = 0;
     Object.entries(devPoseEls).forEach(([name, el]) => {
       let w = 0;
-      if (turn.speaker === "dev" && !isOutro) {
-        const beat = Math.floor(turnAge / 2.2) % 2;
-        const fade = smoothstep(Math.min(1, (turnAge % 2.2) / 0.22));
-        if (name === "gesture_up") w = beat === 1 ? fade : (turnAge >= 2.2 ? 1 - fade : 0);
-      } else {
-        w = (name === targetDevPose) ? smoothstep(Math.min(1, turnAge / 0.22)) : 0;
-      }
+      if (name === devP.pose) w += devP.p;
+      if (name === devP.prev && devP.prev !== devP.pose) w += (1 - devP.p);
+      w = Math.max(0, Math.min(1, w));
+      if (name === "thumbs_up") thumbsW = w;
       el.style.opacity = w.toFixed(3);
     });
     Object.entries(orbPoseEls).forEach(([name, el]) => {
-      const w = (name === targetOrbPose) ? smoothstep(Math.min(1, turnAge / 0.24)) : 0;
+      let w = 0;
+      if (name === orbP.pose) w += orbP.p;
+      if (name === orbP.prev && orbP.prev !== orbP.pose) w += (1 - orbP.p);
+      w = Math.max(0, Math.min(1, w));
       el.style.opacity = w.toFixed(3);
     });
 
-    // Anchor live 9-bar cyan waveform & flat idle line to active orb pose visor center
-    const curWC = (targetOrbPose !== "base" && orbWaveCenters[targetOrbPose]) ? orbWaveCenters[targetOrbPose] : orb.waveform_center;
-    idleLine.style.left = curWC[0] + "px";
-    idleLine.style.top = curWC[1] + "px";
-    waveEl.style.left = curWC[0] + "px";
-    waveEl.style.top = curWC[1] + "px";
+    // Anchor live 9-bar cyan waveform & flat idle line to active orb pose visor center (smoothly lerped)
+    const wcFrom = (orbP.prev !== "base" && orbWaveCenters[orbP.prev]) ? orbWaveCenters[orbP.prev] : orb.waveform_center;
+    const wcTo = (orbP.pose !== "base" && orbWaveCenters[orbP.pose]) ? orbWaveCenters[orbP.pose] : orb.waveform_center;
+    const curWC = [
+      wcFrom[0] + (wcTo[0] - wcFrom[0]) * orbP.p,
+      wcFrom[1] + (wcTo[1] - wcFrom[1]) * orbP.p,
+    ];
+    idleLine.style.left = curWC[0].toFixed(2) + "px";
+    idleLine.style.top = curWC[1].toFixed(2) + "px";
+    waveEl.style.left = curWC[0].toFixed(2) + "px";
+    waveEl.style.top = curWC[1].toFixed(2) + "px";
 
-    // 2) Pixel-locked 8-state Dev lip sync driven by espeak-ng IPA visemes + RMS loudness (strictly 1 opaque patch)
-    const showThumbs = (targetDevPose === "thumbs_up" && Boolean(devPoseEls.thumbs_up));
+    // 2) Pixel-locked 14-state Dev lip sync (voiced-energy-warped espeak-ng IPA, strictly 1 opaque patch)
+    const showThumbs = (thumbsW >= 0.45 && Boolean(devPoseEls.thumbs_up));
     let vState = 0;
     if (!showThumbs) {
       if (visemesArr && visemesArr.length) {
@@ -1015,47 +1064,77 @@
       }
     });
 
-    // 5) Orb 9-bar glowing cyan waveform vs calm flat line + curved visor sheen
-    if (oEnv < 0.04) {
+    // 5) Orb organic glowing cyan SVG waveform vs calm idle line vs happy outro smile arc
+    const isOrbHappyOutro = ((turn.card_type === "cta") || (turn.index === DATA.turns.length - 1)) && (oEnv < 0.06);
+    if (isOrbHappyOutro) {
+      idleLine.style.opacity = "0";
+      waveEl.style.opacity = "1";
+      orbVisorSheen.style.opacity = "0.28";
+      const smileD = "M18,21 Q44,36 70,21";
+      waveTopPath.setAttribute("d", smileD);
+      waveBotPath.setAttribute("d", smileD);
+      waveCorePath.setAttribute("d", smileD);
+    } else if (oEnv < 0.04) {
       idleLine.style.opacity = "0.96";
       waveEl.style.opacity = "0";
       orbVisorSheen.style.opacity = "0.14";
     } else {
       idleLine.style.opacity = "0";
       waveEl.style.opacity = "1";
-      orbVisorSheen.style.opacity = (0.32 + oEnv * 0.48).toFixed(3);
-      for (let bi = 0; bi < 9; bi++) {
-        const osc = 0.52 + 0.48 * Math.abs(Math.sin(t * 17.5 + bi * 0.95));
-        const h = Math.max(4, wmh * oEnv * taper[bi] * osc);
-        barEls[bi].style.height = h.toFixed(1) + "px";
+      orbVisorSheen.style.opacity = (0.30 + oEnv * 0.48).toFixed(3);
+      const ptsTop = [];
+      const ptsBot = [];
+      const ptsCore = [];
+      const amp = 4.0 + Math.min(1, oEnv * 1.15) * 14.0;
+      const segs = 16;
+      for (let si = 0; si <= segs; si++) {
+        const u = si / segs;
+        const x = 6 + u * 76;
+        const env = Math.sin(u * Math.PI);
+        const env2 = env * Math.pow(env, 0.35);
+        const ripple = Math.sin(u * Math.PI * 5.0 - t * 19.0) * 0.55 + Math.sin(u * Math.PI * 3.0 + t * 13.0) * 0.45;
+        const openH = amp * env2 * (0.48 + 0.52 * Math.abs(Math.sin(t * 15.0 + u * 4.2)));
+        const yt = 23 - openH + ripple * 2.4 * env;
+        const yb = 23 + openH * 0.72 + ripple * 1.9 * env;
+        const yc = 23 + ripple * 3.0 * env2 * oEnv;
+        const cmd = si === 0 ? "M" : "L";
+        ptsTop.push(`${cmd}${x.toFixed(1)},${yt.toFixed(1)}`);
+        ptsBot.push(`${cmd}${x.toFixed(1)},${yb.toFixed(1)}`);
+        ptsCore.push(`${cmd}${x.toFixed(1)},${yc.toFixed(1)}`);
       }
+      waveTopPath.setAttribute("d", ptsTop.join(" "));
+      waveBotPath.setAttribute("d", ptsBot.join(" "));
+      waveCorePath.setAttribute("d", ptsCore.join(" "));
     }
     const vSheenPos = -50 + ((t * 0.35) % 1.0) * 200;
     orbVisorSheenBar.style.left = vSheenPos.toFixed(1) + "%";
 
-    // 6) Smooth cinematic camera zoom + micro operator drift + rack-focus blur on shot switches
+    // 6) Smooth continuous steadicam glide (1.25s smootherstep between shots — no hard cuts or blur flash!)
     const camKey = cameras[turn.camera] ? turn.camera : "wide";
     const cam = cameras[camKey];
-    const z = cam.zoom_start + (cam.zoom_end - cam.zoom_start) * easeOutCubic(turnProg);
-    const cropW = 1080 / z;
-    const cropH = 1920 / z;
-    const driftX = Math.sin(t * 0.55) * 2.2;
-    const driftY = Math.cos(t * 0.42) * 1.6;
-    const x0 = Math.max(0, Math.min(1080 - cropW, cam.cx * 1080 - cropW * 0.5 + driftX));
-    const y0 = Math.max(0, Math.min(1920 - cropH, cam.cy * 1920 - cropH * 0.5 + driftY));
-    cameraEl.style.transform = `scale(${z.toFixed(5)}) translate3d(${(-x0).toFixed(3)}px, ${(-y0).toFixed(3)}px, 0)`;
-
+    const zCur = cam.zoom_start + (cam.zoom_end - cam.zoom_start) * easeOutCubic(turnProg);
+    let z = zCur;
+    let cx = cam.cx;
+    let cy = cam.cy;
     const prevTurn = turn.index > 0 ? DATA.turns[turn.index - 1] : null;
     const camChanged = prevTurn && (prevTurn.camera !== turn.camera);
-    if (camChanged && turnAge < 0.28) {
-      const f = 1 - easeOutCubic(turnAge / 0.28);
-      cameraEl.style.filter = `blur(${(f * 5.2).toFixed(2)}px)`;
-      transitionShadow.style.opacity = (Math.sin((turnAge / 0.28) * Math.PI) * 0.85).toFixed(3);
-      transitionShadow.style.left = (-70 + (turnAge / 0.28) * 190).toFixed(1) + "%";
-    } else {
-      cameraEl.style.filter = "none";
-      transitionShadow.style.opacity = "0";
+    const GLIDE_DUR = 1.25;
+    if (camChanged && turnAge < GLIDE_DUR) {
+      const pCam = cameras[cameras[prevTurn.camera] ? prevTurn.camera : "wide"];
+      const g = smootherstep(turnAge / GLIDE_DUR);
+      z = pCam.zoom_end + (zCur - pCam.zoom_end) * g;
+      cx = pCam.cx + (cam.cx - pCam.cx) * g;
+      cy = pCam.cy + (cam.cy - pCam.cy) * g;
     }
+    const cropW = 1080 / z;
+    const cropH = 1920 / z;
+    const driftX = Math.sin(t * 0.50) * 2.0;
+    const driftY = Math.cos(t * 0.38) * 1.4;
+    const x0 = Math.max(0, Math.min(1080 - cropW, cx * 1080 - cropW * 0.5 + driftX));
+    const y0 = Math.max(0, Math.min(1920 - cropH, cy * 1920 - cropH * 0.5 + driftY));
+    cameraEl.style.transform = `scale(${z.toFixed(5)}) translate3d(${(-x0).toFixed(3)}px, ${(-y0).toFixed(3)}px, 0)`;
+    cameraEl.style.filter = "none";
+    transitionShadow.style.opacity = "0";
 
     // 7) Dynamic 3D orb rim light, floor shadow breathing, ambient lamp glow & dust motes
     orbRimLight.style.opacity = (0.16 + oEnv * 0.84).toFixed(3);
