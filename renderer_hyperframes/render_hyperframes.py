@@ -229,6 +229,36 @@ def _save_feathered_patch(
     return {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0}
 
 
+def _save_feathered_rect_patch(
+    src_arr: np.ndarray,
+    box: list[int],
+    feather: float,
+    out_path: Path,
+) -> dict[str, int]:
+    """Crop a rectangular RGBA patch with softly feathered interior edges (no hard border seam)."""
+    h_img, w_img = src_arr.shape[:2]
+    x0, y0, x1, y1 = max(0, int(box[0])), max(0, int(box[1])), min(w_img, int(box[2])), min(h_img, int(box[3]))
+    pw, ph = x1 - x0, y1 - y0
+    f = max(2.0, float(feather))
+    yy, xx = np.mgrid[0:ph, 0:pw].astype(np.float32)
+    # Only feather edges that lie inside the canvas (edges flush with canvas border stay opaque)
+    alpha = np.ones((ph, pw), dtype=np.float32)
+    if x0 > 0:
+        alpha *= np.clip(xx / f, 0.0, 1.0)
+    if x1 < w_img:
+        alpha *= np.clip((pw - 1 - xx) / f, 0.0, 1.0)
+    if y0 > 0:
+        alpha *= np.clip(yy / f, 0.0, 1.0)
+    if y1 < h_img:
+        alpha *= np.clip((ph - 1 - yy) / f, 0.0, 1.0)
+    # Smoothstep falloff for imperceptible blending
+    alpha = alpha * alpha * (3.0 - 2.0 * alpha)
+    rgb = np.clip(src_arr[y0:y1, x0:x1], 0, 255).astype(np.uint8)
+    a_u8 = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
+    Image.fromarray(np.dstack([rgb, a_u8]), mode="RGBA").save(out_path, format="PNG")
+    return {"x": x0, "y": y0, "w": pw, "h": ph}
+
+
 def _find_hyperframes_cmd() -> list[str]:
     """Use locally installed hyperframes binary if present, else pinned npx."""
     local_bin = shutil.which("hyperframes")
@@ -338,7 +368,37 @@ def render_hyperframes_reel(
 
         mouth_box = _save_feathered_patch(arr_half, mouth_mask, proj_dir / "mouth_half.png")
         _save_feathered_patch(arr_open, mouth_mask, proj_dir / "mouth_open.png")
+        has_round_o = "round_o" in ff and (asset_dir / ff["round_o"]).exists()
+        if has_round_o:
+            arr_round_o = np.asarray(Image.open(asset_dir / ff["round_o"]).convert("RGB"), dtype=np.float32)
+            _save_feathered_patch(arr_round_o, mouth_mask, proj_dir / "mouth_round_o.png")
         eye_box = _save_feathered_patch(arr_blink, eye_mask, proj_dir / "eyes_blink.png")
+
+        # Export independent feathered Dev hand/body pose patches
+        dev_pose_boxes: dict[str, dict[str, Any]] = {}
+        for pname, pspec in (meta.get("dev_poses") or {}).items():
+            fname = ff.get(pname)
+            if fname and (asset_dir / fname).exists():
+                p_arr = np.asarray(Image.open(asset_dir / fname).convert("RGB"), dtype=np.float32)
+                p_out = proj_dir / f"dev_pose_{pname}.png"
+                p_box = _save_feathered_rect_patch(p_arr, pspec["box"], float(pspec.get("feather", 22.0)), p_out)
+                dev_pose_boxes[pname] = {**p_box, "src": p_out.name}
+
+        # Export independent feathered Orb expression/pose patches (baked mouth bars pre-cleared!)
+        orb_pose_boxes: dict[str, dict[str, Any]] = {}
+        for pname, pspec in ((meta.get("orb") or {}).get("poses") or {}).items():
+            frame_key = f"orb_{pname}"
+            fname = ff.get(frame_key)
+            if fname and (asset_dir / fname).exists():
+                o_arr = np.asarray(Image.open(asset_dir / fname).convert("RGB"), dtype=np.float32)
+                o_clean = _clear_baked_orb_waveform(o_arr, pspec)
+                o_out = proj_dir / f"orb_pose_{pname}.png"
+                o_box = _save_feathered_rect_patch(o_clean, pspec["box"], float(pspec.get("feather", 22.0)), o_out)
+                orb_pose_boxes[pname] = {
+                    **o_box,
+                    "src": o_out.name,
+                    "waveform_center": pspec.get("waveform_center", meta["orb"]["waveform_center"]),
+                }
 
         payload = {
             "handle": config.get("brand", {}).get("handle", "@vgtechnews"),
@@ -348,7 +408,13 @@ def render_hyperframes_reel(
             "fps": fps,
             "totalDuration": round(float(total_dur), 3),
             "meta": meta,
-            "patches": {"mouth": mouth_box, "eyes": eye_box},
+            "patches": {
+                "mouth": mouth_box,
+                "eyes": eye_box,
+                "hasRoundO": has_round_o,
+                "devPoses": dev_pose_boxes,
+                "orbPoses": orb_pose_boxes,
+            },
             "devEnv": [round(float(x), 3) for x in dev_env],
             "orbEnv": [round(float(x), 3) for x in orb_env],
             "turns": [

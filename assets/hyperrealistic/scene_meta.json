@@ -3,8 +3,15 @@
   "frames": {
     "closed": "frame_closed.png",
     "half": "frame_half.png",
+    "round_o": "frame_round_o.png",
     "open": "frame_open.png",
-    "blink": "frame_blink.png"
+    "blink": "frame_blink.png",
+    "gesture_up": "frame_gesture_up.png",
+    "listen_desk": "frame_listen_desk.png",
+    "thinking": "frame_thinking.png",
+    "thumbs_up": "frame_thumbs_up.png",
+    "orb_happy": "frame_orb_happy.png",
+    "orb_fins_out": "frame_orb_fins_out.png"
   },
   "dev_mouth_mask": {
     "cx": 446.0,
@@ -14,45 +21,45 @@
     "blur": 5.0
   },
   "dev_eye_masks": [
-    {
-      "cx": 418.0,
-      "cy": 917.0,
-      "rx": 28.0,
-      "ry": 24.0,
-      "blur": 4.0
-    },
-    {
-      "cx": 498.0,
-      "cy": 920.0,
-      "rx": 21.0,
-      "ry": 23.0,
-      "blur": 4.0
-    }
+    { "cx": 418.0, "cy": 917.0, "rx": 28.0, "ry": 24.0, "blur": 4.0 },
+    { "cx": 498.0, "cy": 920.0, "rx": 21.0, "ry": 23.0, "blur": 4.0 }
   ],
+  "dev_poses": {
+    "gesture_up":  { "box": [0, 1085, 855, 1860], "feather": 24.0 },
+    "listen_desk": { "box": [0, 1085, 855, 1860], "feather": 24.0 },
+    "thinking":    { "box": [0, 1045, 855, 1860], "feather": 22.0 },
+    "thumbs_up":   { "box": [0, 760, 855, 1860],  "feather": 24.0 }
+  },
   "orb": {
     "visor_glass_rgb": [13, 26, 32],
     "waveform_clear_box": [708, 885, 780, 914],
-    "waveform_center": [743.5, 899.0],
+    "waveform_center": [744.0, 900.0],
     "waveform_width": 64,
     "waveform_max_height": 26,
     "eyes": [
-      {
-        "cx": 691.5,
-        "cy": 834.0,
-        "rx": 18.0,
-        "ry": 31.0
+      { "cx": 691.5, "cy": 834.0, "rx": 18.0, "ry": 31.0 },
+      { "cx": 796.0, "cy": 832.5, "rx": 23.0, "ry": 33.0 }
+    ],
+    "poses": {
+      "happy": {
+        "box": [585, 625, 1065, 1085],
+        "feather": 22.0,
+        "visor_glass_rgb": [13, 26, 32],
+        "waveform_clear_box": [706, 879, 785, 913],
+        "waveform_center": [745.5, 896.0]
       },
-      {
-        "cx": 796.0,
-        "cy": 832.5,
-        "rx": 23.0,
-        "ry": 33.0
+      "fins_out": {
+        "box": [530, 620, 1080, 1085],
+        "feather": 22.0,
+        "visor_glass_rgb": [13, 26, 32],
+        "waveform_clear_box": [706, 884, 782, 925],
+        "waveform_center": [744.0, 904.5]
       }
-    ]
+    }
   },
   "cameras": {
     "wide": { "zoom_start": 1.00, "zoom_end": 1.03, "cx": 0.50, "cy": 0.50 },
-    "dev":  { "zoom_start": 1.45, "zoom_end": 1.50, "cx": 0.40, "cy": 0.49 },
+    "dev":  { "zoom_start": 1.44, "zoom_end": 1.49, "cx": 0.40, "cy": 0.52 },
     "orb":  { "zoom_start": 1.54, "zoom_end": 1.59, "cx": 0.70, "cy": 0.44 }
   }
 }

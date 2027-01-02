@@ -448,9 +448,13 @@
 <div id="comp-root" data-composition-id="vgt-reel" data-width="1080" data-height="1920" data-duration="10" data-fps="30">
   <div id="camera">
     <img id="bg-base" src="base_clean.png" alt="" />
+    <div id="dev-pose-layer"></div>
     <img id="mouth-half" class="face-patch" src="mouth_half.png" alt="" style="opacity:0;" />
+    <img id="mouth-round-o" class="face-patch" src="mouth_round_o.png" alt="" style="opacity:0;" />
     <img id="mouth-open" class="face-patch" src="mouth_open.png" alt="" style="opacity:0;" />
     <img id="eyes-blink" class="face-patch" src="eyes_blink.png" alt="" style="opacity:0;" />
+    <div id="dev-thumbs-layer"></div>
+    <div id="orb-pose-layer"></div>
     <div id="orb-visor">
       <div id="orb-eye-l-erase" class="orb-eye-erase"></div>
       <div id="orb-eye-r-erase" class="orb-eye-erase"></div>
@@ -479,28 +483,67 @@
 
   const cameraEl = document.getElementById("camera");
   const mouthHalfEl = document.getElementById("mouth-half");
+  const mouthRoundOEl = document.getElementById("mouth-round-o");
   const mouthOpenEl = document.getElementById("mouth-open");
   const eyesBlinkEl = document.getElementById("eyes-blink");
+  const devPoseLayer = document.getElementById("dev-pose-layer");
+  const devThumbsLayer = document.getElementById("dev-thumbs-layer");
+  const orbPoseLayer = document.getElementById("orb-pose-layer");
   const cardSlot = document.getElementById("card-slot");
   const subTextEl = document.getElementById("subtitle-text");
   const ambientGlow = document.getElementById("ambient-glow");
 
   // Position face patches exactly at their cropped pixel coords
   const mp = DATA.patches.mouth;
-  mouthHalfEl.style.left = mp.x + "px";
-  mouthHalfEl.style.top = mp.y + "px";
-  mouthHalfEl.style.width = mp.w + "px";
-  mouthHalfEl.style.height = mp.h + "px";
-  mouthOpenEl.style.left = mp.x + "px";
-  mouthOpenEl.style.top = mp.y + "px";
-  mouthOpenEl.style.width = mp.w + "px";
-  mouthOpenEl.style.height = mp.h + "px";
+  const hasRoundO = Boolean(DATA.patches.hasRoundO);
+  [mouthHalfEl, mouthRoundOEl, mouthOpenEl].forEach((el) => {
+    el.style.left = mp.x + "px";
+    el.style.top = mp.y + "px";
+    el.style.width = mp.w + "px";
+    el.style.height = mp.h + "px";
+  });
+  if (!hasRoundO) mouthRoundOEl.removeAttribute("src");
 
   const ep = DATA.patches.eyes;
   eyesBlinkEl.style.left = ep.x + "px";
   eyesBlinkEl.style.top = ep.y + "px";
   eyesBlinkEl.style.width = ep.w + "px";
   eyesBlinkEl.style.height = ep.h + "px";
+
+  // Mount independent feathered Dev arm/body pose patches
+  const devPoseEls = {};
+  Object.entries(DATA.patches.devPoses || {}).forEach(([name, spec]) => {
+    const img = document.createElement("img");
+    img.src = spec.src;
+    img.className = "face-patch";
+    img.alt = "";
+    img.style.left = spec.x + "px";
+    img.style.top = spec.y + "px";
+    img.style.width = spec.w + "px";
+    img.style.height = spec.h + "px";
+    img.style.opacity = "0";
+    // thumbs_up includes warm smile, so mount above mouth/eyes patches
+    (name === "thumbs_up" ? devThumbsLayer : devPoseLayer).appendChild(img);
+    devPoseEls[name] = img;
+  });
+
+  // Mount independent feathered Orb expression/pose patches (mouth bars pre-cleared)
+  const orbPoseEls = {};
+  const orbWaveCenters = {};
+  Object.entries(DATA.patches.orbPoses || {}).forEach(([name, spec]) => {
+    const img = document.createElement("img");
+    img.src = spec.src;
+    img.className = "face-patch";
+    img.alt = "";
+    img.style.left = spec.x + "px";
+    img.style.top = spec.y + "px";
+    img.style.width = spec.w + "px";
+    img.style.height = spec.h + "px";
+    img.style.opacity = "0";
+    orbPoseLayer.appendChild(img);
+    orbPoseEls[name] = img;
+    if (spec.waveform_center) orbWaveCenters[name] = spec.waveform_center;
+  });
 
   // Setup orb visor features
   const orb = DATA.meta.orb;
@@ -674,37 +717,87 @@
     const turnProg = Math.max(0, Math.min(1, (t - turn.start) / turnDur));
     const turnAge = Math.max(0, t - turn.start);
 
-    // 2) Pixel-locked Dev lip sync (CLOSED -> HALF -> OPEN)
-    let halfA = 0, openA = 0;
-    if (dEnv <= 0.12) {
-      halfA = 0; openA = 0;
-    } else if (dEnv <= 0.42) {
-      halfA = (dEnv - 0.12) / 0.30;
-      openA = 0;
-    } else if (dEnv <= 0.78) {
-      const u = (dEnv - 0.42) / 0.36;
-      halfA = 1;
-      openA = u;
+    // 1b) Dynamic Dev & Orb pose choreography matching the speaker & turn
+    const isOutro = (turn.card_type === "cta") || (turn.index === DATA.turns.length - 1);
+    let targetDevPose = "base";
+    let targetOrbPose = "base";
+    if (isOutro) {
+      targetDevPose = "thumbs_up";
+      targetOrbPose = "happy";
+    } else if (turn.speaker === "dev") {
+      // Alternate open-palm & raised-hand explaining gesture mid-turn for natural motion
+      const beat = Math.floor(turnAge / 2.2) % 2;
+      targetDevPose = beat === 1 ? "gesture_up" : "base";
+      targetOrbPose = turn.index === 0 ? "base" : "happy";
     } else {
-      halfA = 1;
-      openA = 1;
+      // Dev lowers hands to desk OR touches chin thinking while listening to Bujji
+      targetDevPose = (turn.index % 4 === 1) ? "listen_desk" : "thinking";
+      targetOrbPose = (turn.index % 4 === 1) ? "fins_out" : "happy";
+    }
+
+    Object.entries(devPoseEls).forEach(([name, el]) => {
+      let w = 0;
+      if (turn.speaker === "dev" && !isOutro) {
+        const beat = Math.floor(turnAge / 2.2) % 2;
+        const fade = smoothstep(Math.min(1, (turnAge % 2.2) / 0.22));
+        if (name === "gesture_up") w = beat === 1 ? fade : (turnAge >= 2.2 ? 1 - fade : 0);
+      } else {
+        w = (name === targetDevPose) ? smoothstep(Math.min(1, turnAge / 0.22)) : 0;
+      }
+      el.style.opacity = w.toFixed(3);
+    });
+    Object.entries(orbPoseEls).forEach(([name, el]) => {
+      const w = (name === targetOrbPose) ? smoothstep(Math.min(1, turnAge / 0.24)) : 0;
+      el.style.opacity = w.toFixed(3);
+    });
+
+    // Anchor live 9-bar cyan waveform & flat idle line to active orb pose visor center
+    const curWC = (targetOrbPose !== "base" && orbWaveCenters[targetOrbPose]) ? orbWaveCenters[targetOrbPose] : orb.waveform_center;
+    idleLine.style.left = curWC[0] + "px";
+    idleLine.style.top = curWC[1] + "px";
+    waveEl.style.left = curWC[0] + "px";
+    waveEl.style.top = curWC[1] + "px";
+
+    // 2) Pixel-locked 4-state Dev lip sync (CLOSED -> HALF -> ROUND O -> OPEN)
+    const showThumbs = (targetDevPose === "thumbs_up" && Boolean(devPoseEls.thumbs_up));
+    let halfA = 0, roundA = 0, openA = 0;
+    if (!showThumbs && dEnv > 0.10) {
+      // Deterministic vowel cycle modulates between open & rounded 'O' shapes naturally
+      const vowelCycle = 0.5 + 0.5 * Math.sin(t * 7.8 + turn.index * 1.9);
+      const isRoundVowel = hasRoundO && vowelCycle > 0.62 && dEnv > 0.26 && dEnv < 0.80;
+      if (dEnv <= 0.36) {
+        halfA = (dEnv - 0.10) / 0.26;
+      } else if (isRoundVowel) {
+        halfA = 0.35;
+        roundA = Math.min(1, (dEnv - 0.26) / 0.28);
+        openA = 0.0;
+      } else if (dEnv <= 0.74) {
+        const u = (dEnv - 0.36) / 0.38;
+        halfA = 1.0 - 0.3 * u;
+        openA = u;
+      } else {
+        halfA = 0.6;
+        openA = 1.0;
+      }
     }
     mouthHalfEl.style.opacity = halfA.toFixed(3);
+    mouthRoundOEl.style.opacity = roundA.toFixed(3);
     mouthOpenEl.style.opacity = openA.toFixed(3);
 
-    // 3) Independent smoothstep Dev eye blinks (~0.28s every ~3.8s)
+    // 3) Independent smoothstep Dev eye blinks (~0.28s every ~3.8s, skipped on thumbs_up)
     const bp = (t + 0.65) % 3.8;
     let blinkW = 0;
-    if (bp < 0.28) {
+    if (!showThumbs && bp < 0.28) {
       const u = bp / 0.28;
       blinkW = u < 0.38 ? smoothstep(u / 0.38) : (u < 0.58 ? 1 : 1 - smoothstep((u - 0.58) / 0.42));
     }
     eyesBlinkEl.style.opacity = blinkW.toFixed(3);
 
-    // 4) Orb feathered oval-eye blinks (~0.26s every ~3.5s)
+    // 4) Orb feathered oval-eye blinks (~0.26s every ~3.5s, only on normal oval-eye state)
+    const allowOrbBlink = (targetOrbPose === "base" || targetOrbPose === "fins_out");
     const obp = (t + 1.1) % 3.5;
     let oBlink = 0;
-    if (obp < 0.26) {
+    if (allowOrbBlink && obp < 0.26) {
       const u = obp / 0.26;
       oBlink = u < 0.40 ? smoothstep(u / 0.40) : (u < 0.56 ? 1 : 1 - smoothstep((u - 0.56) / 0.44));
     }
