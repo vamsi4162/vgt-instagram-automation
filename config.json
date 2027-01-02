@@ -16,6 +16,13 @@
   "video": {
     "engine": "hyperframes",
     "hyperframes_dir": "assets/hyperrealistic",
+    "hyperframes_base_video": "assets/hyperrealistic/MXClip_gemini_generated_video_a6f7ab63_2027_01_02_19_39_22.mp4",
+    "hyperframes_shots": {
+      "dev": [0.0, 3.85],
+      "orb": [5.0, 9.95],
+      "wide": [11.2, 19.85],
+      "outro": [23.3, 29.85]
+    },
     "hyperframes_fps": 30,
     "hyperframes_quality": "looks",
     "lowpoly_dir": "assets/lowpoly",
