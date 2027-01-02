@@ -111,6 +111,62 @@
     transform: translate(-50%, -50%);
   }
 
+  /* Subtle curved visor glass reflection sheen inside orb world space */
+  #orb-visor-sheen {
+    position: absolute;
+    left: 615px;
+    top: 720px;
+    width: 245px;
+    height: 225px;
+    border-radius: 50%;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0;
+  }
+  #orb-visor-sheen-bar {
+    position: absolute;
+    top: -20%;
+    width: 44%;
+    height: 150%;
+    background: linear-gradient(105deg, transparent 0%, rgba(224,253,255,0.22) 50%, transparent 100%);
+    transform: rotate(16deg);
+  }
+
+  /* Soft contact shadow beneath the hovering orb (anchors orb in 3D space) */
+  #orb-floor-shadow {
+    position: absolute;
+    left: 605px;
+    top: 1055px;
+    width: 290px;
+    height: 46px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(0,0,0,0.48) 0%, rgba(0,0,0,0.18) 55%, transparent 80%);
+    filter: blur(10px);
+    pointer-events: none;
+  }
+
+  /* Subtle 3D cyan bounce light cast by the orb onto Dev's cheek, glasses & sleeve */
+  #orb-rim-light {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 360px 300px at 70% 45%, rgba(45, 212, 191, 0.24), transparent 68%),
+      radial-gradient(ellipse 260px 340px at 49% 52%, rgba(152, 245, 250, 0.14), transparent 72%);
+    mix-blend-mode: screen;
+    opacity: 0;
+  }
+
+  /* Subtle micro chin-drop shadow under Dev's lower lip synced to open mouth */
+  #chin-shadow {
+    position: absolute;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(0,0,0,0.46) 0%, transparent 72%);
+    filter: blur(4px);
+    pointer-events: none;
+    opacity: 0;
+  }
+
   /* Cinematic atmospheric layers (pure deterministic CSS + JS) */
   #ambient-glow {
     position: absolute;
@@ -118,7 +174,7 @@
     pointer-events: none;
     background:
       radial-gradient(ellipse 680px 540px at 72% 45%, rgba(45, 212, 191, 0.10), transparent 70%),
-      radial-gradient(ellipse 620px 520px at 20% 52%, rgba(245, 158, 11, 0.08), transparent 70%);
+      radial-gradient(ellipse 660px 560px at 14% 50%, rgba(245, 158, 11, 0.12), transparent 68%);
     mix-blend-mode: screen;
   }
   #dust-layer {
@@ -130,7 +186,7 @@
   .dust-mote {
     position: absolute;
     border-radius: 50%;
-    background: radial-gradient(circle, rgba(224,253,255,0.9), rgba(152,245,250,0.1) 65%, transparent);
+    background: radial-gradient(circle, rgba(224,253,255,0.9), rgba(152,245,250,0.12) 65%, transparent);
     pointer-events: none;
   }
 
@@ -140,7 +196,7 @@
     right: 0;
     bottom: 0;
     height: 540px;
-    background: linear-gradient(180deg, rgba(7,11,17,0) 0%, rgba(7,11,17,0.42) 55%, rgba(7,11,17,0.82) 100%);
+    background: linear-gradient(180deg, rgba(7,11,17,0) 0%, rgba(7,11,17,0.44) 55%, rgba(7,11,17,0.86) 100%);
     pointer-events: none;
   }
   #top-scrim {
@@ -149,47 +205,76 @@
     right: 0;
     top: 0;
     height: 560px;
-    background: linear-gradient(180deg, rgba(7,11,17,0.58) 0%, rgba(7,11,17,0.22) 65%, rgba(7,11,17,0) 100%);
+    background: linear-gradient(180deg, rgba(7,11,17,0.62) 0%, rgba(7,11,17,0.24) 65%, rgba(7,11,17,0) 100%);
     pointer-events: none;
   }
 
-  /* Subtle cinematic vignette */
+  /* Directional soft shadow sweep across frame on camera transitions */
+  #transition-shadow {
+    position: absolute;
+    top: -10%;
+    width: 65%;
+    height: 120%;
+    background: linear-gradient(90deg, transparent 0%, rgba(4, 7, 12, 0.56) 45%, rgba(4, 7, 12, 0.24) 70%, transparent 100%);
+    transform: skewX(-12deg);
+    pointer-events: none;
+    z-index: 16;
+    opacity: 0;
+  }
+
+  /* Subtle organic cinema film grain (zero network requests) */
+  #film-grain {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.032;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/></filter><rect width='180' height='180' filter='url(%23n)' opacity='0.8'/></svg>");
+    z-index: 35;
+  }
+
+  /* Deep cinematic vignette */
   #vignette {
     position: absolute;
     inset: 0;
     pointer-events: none;
-    box-shadow: inset 0 0 180px rgba(0, 0, 0, 0.45);
+    box-shadow: inset 0 0 210px rgba(0, 0, 0, 0.54);
+    z-index: 15;
   }
 
   /* Floating dark glassmorphic macOS-style card in upper third */
   #card-slot {
     position: absolute;
-    top: 96px;
-    left: 58px;
-    right: 58px;
+    top: 90px;
+    left: 54px;
+    right: 54px;
     z-index: 20;
     pointer-events: none;
   }
   .mac-card {
     position: relative;
     border-radius: 26px;
-    background: linear-gradient(155deg, rgba(18, 22, 28, 0.86) 0%, rgba(12, 15, 21, 0.82) 100%);
-    backdrop-filter: blur(22px) saturate(150%);
-    -webkit-backdrop-filter: blur(22px) saturate(150%);
-    border: 1.5px solid rgba(58, 72, 82, 0.90);
+    background:
+      radial-gradient(rgba(152, 245, 250, 0.045) 1px, transparent 1px) 0 0 / 22px 22px,
+      linear-gradient(155deg, rgba(20, 25, 32, 0.88) 0%, rgba(11, 14, 20, 0.85) 100%);
+    backdrop-filter: blur(26px) saturate(155%);
+    -webkit-backdrop-filter: blur(26px) saturate(155%);
+    border: 1.5px solid rgba(72, 90, 102, 0.88);
     box-shadow:
-      0 26px 70px rgba(0, 0, 0, 0.58),
-      0 1px 0 rgba(255, 255, 255, 0.14) inset,
-      0 0 40px rgba(45, 212, 191, 0.08);
+      0 34px 86px rgba(0, 0, 0, 0.68),
+      0 10px 26px rgba(0, 0, 0, 0.42),
+      0 1.5px 0 rgba(255, 255, 255, 0.18) inset,
+      0 -1px 0 rgba(45, 212, 191, 0.14) inset,
+      0 0 48px rgba(45, 212, 191, 0.10);
     overflow: hidden;
   }
   .mac-sheen {
     position: absolute;
     top: -40%;
-    width: 38%;
+    width: 34%;
     height: 180%;
-    background: linear-gradient(105deg, transparent 0%, rgba(152,245,250,0.08) 48%, rgba(255,255,255,0.12) 52%, transparent 100%);
-    transform: rotate(8deg);
+    background: linear-gradient(105deg, transparent 0%, rgba(152,245,250,0.09) 46%, rgba(255,255,255,0.16) 52%, transparent 100%);
+    transform: rotate(9deg);
     pointer-events: none;
   }
   .mac-header {
@@ -200,6 +285,17 @@
     position: relative;
     border-bottom: 1px solid rgba(58, 72, 82, 0.55);
     padding: 0 26px;
+  }
+  /* Audio-reactive razor-thin glowing accent line beneath card header (zero text clutter) */
+  .mac-header-glow {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: linear-gradient(90deg, transparent 0%, #2dd4bf 50%, transparent 100%);
+    box-shadow: 0 0 12px rgba(45, 212, 191, 0.75);
+    opacity: 0.35;
   }
   .mac-dots {
     position: absolute;
@@ -212,14 +308,15 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
+    box-shadow: 0 0 6px rgba(0, 0, 0, 0.35) inset;
   }
-  .mac-dot.red { background: #ff5f56; }
-  .mac-dot.yellow { background: #ffbd2e; }
-  .mac-dot.green { background: #27c93f; }
+  .mac-dot.red { background: #ff5f56; box-shadow: 0 0 8px rgba(255,95,86,0.45); }
+  .mac-dot.yellow { background: #ffbd2e; box-shadow: 0 0 8px rgba(255,189,46,0.4); }
+  .mac-dot.green { background: #27c93f; box-shadow: 0 0 8px rgba(39,201,63,0.45); }
   .mac-eyebrow {
     font-size: 20px;
     font-weight: 700;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.14em;
     color: var(--muted);
     text-transform: uppercase;
   }
@@ -230,12 +327,13 @@
     display: inline-block;
     padding: 6px 16px;
     border-radius: 10px;
-    background: rgba(45, 212, 191, 0.14);
-    border: 1px solid rgba(45, 212, 191, 0.72);
+    background: rgba(45, 212, 191, 0.15);
+    border: 1px solid rgba(45, 212, 191, 0.80);
+    box-shadow: 0 0 18px rgba(45, 212, 191, 0.22);
     color: var(--cyan);
     font-size: 20px;
     font-weight: 800;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
     margin-bottom: 14px;
   }
@@ -261,19 +359,33 @@
     line-height: 1.35;
   }
   .progress-track {
+    position: relative;
     margin-top: 22px;
     height: 16px;
     border-radius: 999px;
     background: var(--inset);
-    border: 1px solid rgba(58, 72, 82, 0.65);
+    border: 1px solid rgba(58, 72, 82, 0.72);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.45) inset;
     overflow: hidden;
     padding: 2px;
   }
   .progress-fill {
+    position: relative;
     height: 100%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #2dd4bf 0%, #98f5fa 100%);
-    box-shadow: 0 0 14px rgba(45, 212, 191, 0.75);
+    background: linear-gradient(90deg, #0ea5a3 0%, #2dd4bf 55%, #b8fcff 100%);
+    box-shadow: 0 0 18px rgba(45, 212, 191, 0.85);
+  }
+  .progress-spark {
+    position: absolute;
+    right: -2px;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    transform: translateY(-50%);
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 0 14px 4px rgba(152, 245, 250, 0.95);
   }
 
   .tile-grid {
@@ -283,10 +395,11 @@
   }
   .tile {
     position: relative;
-    background: rgba(12, 15, 21, 0.90);
-    border: 1px solid rgba(58, 72, 82, 0.72);
+    background: linear-gradient(155deg, rgba(14, 18, 25, 0.94) 0%, rgba(10, 13, 18, 0.92) 100%);
+    border: 1px solid rgba(64, 80, 92, 0.76);
     border-radius: 16px;
     padding: 18px 20px 18px 24px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.34), 0 1px 0 rgba(255,255,255,0.06) inset;
     overflow: hidden;
   }
   .tile-bar {
@@ -312,6 +425,22 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    padding-right: 54px;
+  }
+  .tile-spark {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    height: 30px;
+    opacity: 0.82;
+  }
+  .tile-spark-bar {
+    width: 5px;
+    border-radius: 3px;
+    height: 6px;
   }
 
   .check-list {
@@ -323,18 +452,20 @@
     display: flex;
     align-items: center;
     gap: 16px;
-    background: rgba(12, 15, 21, 0.88);
-    border: 1px solid rgba(58, 72, 82, 0.56);
+    background: linear-gradient(155deg, rgba(14, 18, 25, 0.92) 0%, rgba(10, 13, 18, 0.90) 100%);
+    border: 1px solid rgba(64, 80, 92, 0.62);
     border-radius: 13px;
     padding: 12px 18px;
+    box-shadow: 0 6px 16px rgba(0,0,0,0.28), 0 1px 0 rgba(255,255,255,0.05) inset;
   }
   .check-icon {
-    width: 28px;
-    height: 28px;
-    flex: 0 0 28px;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 30px;
     border-radius: 50%;
     background: rgba(34, 197, 94, 0.16);
     border: 2px solid #22c55e;
+    box-shadow: 0 0 14px rgba(34, 197, 94, 0.35);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -354,18 +485,34 @@
   .badge-tile {
     display: flex;
     align-items: center;
-    gap: 14px;
-    background: rgba(12, 15, 21, 0.90);
-    border: 1px solid rgba(58, 72, 82, 0.72);
+    gap: 16px;
+    background: linear-gradient(155deg, rgba(14, 18, 25, 0.94) 0%, rgba(10, 13, 18, 0.90) 100%);
+    border: 1px solid rgba(64, 80, 92, 0.76);
     border-radius: 14px;
     padding: 16px 18px;
+    box-shadow: 0 8px 18px rgba(0,0,0,0.32), 0 1px 0 rgba(255,255,255,0.06) inset;
+  }
+  .badge-dot-wrap {
+    position: relative;
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
   .badge-dot {
-    width: 14px;
-    height: 14px;
-    flex: 0 0 14px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
-    box-shadow: 0 0 10px currentColor;
+    box-shadow: 0 0 12px currentColor;
+  }
+  .badge-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    opacity: 0.45;
   }
   .badge-lbl {
     font-size: 16px;
@@ -389,14 +536,25 @@
     gap: 16px;
   }
   .cta-btn {
+    position: relative;
+    overflow: hidden;
     display: inline-block;
-    padding: 14px 36px;
+    padding: 14px 38px;
     border-radius: 999px;
-    background: linear-gradient(90deg, #2dd4bf 0%, #5eead4 100%);
+    background: linear-gradient(90deg, #14b8a6 0%, #2dd4bf 50%, #7bf4e7 100%);
     color: #0b1118;
     font-size: 24px;
     font-weight: 800;
-    box-shadow: 0 10px 26px rgba(45, 212, 191, 0.35);
+    box-shadow: 0 12px 30px rgba(45, 212, 191, 0.42), 0 1px 0 rgba(255,255,255,0.45) inset;
+  }
+  .cta-btn-shine {
+    position: absolute;
+    top: -30%;
+    width: 34%;
+    height: 160%;
+    background: linear-gradient(105deg, transparent 0%, rgba(255,255,255,0.62) 50%, transparent 100%);
+    transform: rotate(12deg);
+    pointer-events: none;
   }
   .cta-meta {
     font-size: 18px;
@@ -433,7 +591,7 @@
     color: #ffffff;
     text-shadow:
       0 3px 6px rgba(0, 0, 0, 0.96),
-      0 0 18px rgba(152, 245, 250, 0.42),
+      0 0 20px rgba(152, 245, 250, 0.48),
       0 6px 20px rgba(0, 0, 0, 0.9);
   }
   .sub-word.past {
@@ -448,10 +606,12 @@
 <div id="comp-root" data-composition-id="vgt-reel" data-width="1080" data-height="1920" data-duration="10" data-fps="30">
   <div id="camera">
     <img id="bg-base" src="base_clean.png" alt="" />
+    <div id="orb-floor-shadow"></div>
     <div id="dev-pose-layer"></div>
     <img id="mouth-half" class="face-patch" src="mouth_half.png" alt="" style="opacity:0;" />
     <img id="mouth-round-o" class="face-patch" src="mouth_round_o.png" alt="" style="opacity:0;" />
     <img id="mouth-open" class="face-patch" src="mouth_open.png" alt="" style="opacity:0;" />
+    <div id="chin-shadow"></div>
     <img id="eyes-blink" class="face-patch" src="eyes_blink.png" alt="" style="opacity:0;" />
     <div id="dev-thumbs-layer"></div>
     <div id="orb-pose-layer"></div>
@@ -463,14 +623,18 @@
       <div id="orb-idle-line"></div>
       <div id="orb-wave"></div>
     </div>
+    <div id="orb-visor-sheen"><div id="orb-visor-sheen-bar"></div></div>
   </div>
+  <div id="orb-rim-light"></div>
   <div id="ambient-glow"></div>
   <div id="dust-layer"></div>
   <div id="top-scrim"></div>
   <div id="bottom-scrim"></div>
   <div id="vignette"></div>
+  <div id="transition-shadow"></div>
   <div id="card-slot"></div>
   <div id="subtitle-slot"><div id="subtitle-text"></div></div>
+  <div id="film-grain"></div>
 </div>
 
 <script src="data.js"></script>
@@ -492,9 +656,19 @@
   const cardSlot = document.getElementById("card-slot");
   const subTextEl = document.getElementById("subtitle-text");
   const ambientGlow = document.getElementById("ambient-glow");
+  const orbRimLight = document.getElementById("orb-rim-light");
+  const orbFloorShadow = document.getElementById("orb-floor-shadow");
+  const chinShadow = document.getElementById("chin-shadow");
+  const orbVisorSheen = document.getElementById("orb-visor-sheen");
+  const orbVisorSheenBar = document.getElementById("orb-visor-sheen-bar");
+  const transitionShadow = document.getElementById("transition-shadow");
 
   // Position face patches exactly at their cropped pixel coords
   const mp = DATA.patches.mouth;
+  chinShadow.style.left = (mp.x + mp.w * 0.22) + "px";
+  chinShadow.style.top = (mp.y + mp.h * 0.62) + "px";
+  chinShadow.style.width = (mp.w * 0.56) + "px";
+  chinShadow.style.height = "22px";
   const hasRoundO = Boolean(DATA.patches.hasRoundO);
   [mouthHalfEl, mouthRoundOEl, mouthOpenEl].forEach((el) => {
     el.style.left = mp.x + "px";
@@ -628,18 +802,23 @@
         ${metric}
         <div class="card-title">${esc(d.title || turn.label)}</div>
         <div class="card-sub">${esc(d.subtitle || DATA.source)}</div>
-        <div class="progress-track"><div class="progress-fill" id="hero-prog" style="width:0%"></div></div>
+        <div class="progress-track"><div class="progress-fill" id="hero-prog" style="width:0%"><div class="progress-spark"></div></div></div>
       `;
     } else if (ctype === "grid") {
       const tiles = (d.tiles || []).slice(0, 4);
       const colors = ["#2dd4bf", "#f59e0b", "#818cf8", "#22c55e"];
+      const barSets = [[0.42,0.72,0.58,0.92,0.78],[0.55,0.40,0.75,0.68,0.95],[0.38,0.62,0.88,0.74,0.66],[0.60,0.82,0.68,0.96,0.84]];
       const tilesHtml = tiles.map((tl, idx) => {
         const c = (tl.color && String(tl.color).startsWith("#")) ? tl.color : colors[idx % 4];
+        const bars = barSets[idx % 4].map((h, bi) =>
+          `<div class="tile-spark-bar" data-sbar="${idx}:${bi}" data-target-h="${Math.round(h * 28)}" style="background:${c}; box-shadow:0 0 6px ${c};"></div>`
+        ).join("");
         return `
           <div class="tile" data-stagger="${idx}">
-            <div class="tile-bar" style="background:${c}; box-shadow:0 0 10px ${c};"></div>
+            <div class="tile-bar" style="background:${c}; box-shadow:0 0 12px ${c};"></div>
             <div class="tile-label">${esc(tl.label || "")}</div>
             <div class="tile-val">${esc(tl.value || "")}</div>
+            <div class="tile-spark">${bars}</div>
           </div>`;
       }).join("");
       body = `<div class="card-title-sm">${esc(d.title || "Key Stats")}</div><div class="tile-grid">${tilesHtml}</div>`;
@@ -648,8 +827,8 @@
       const rows = items.map((txt, idx) => `
         <div class="check-row" data-stagger="${idx}">
           <div class="check-icon">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-              <path d="M3 8.5L6.5 12L13 4.5" stroke="#22c55e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path class="check-tick" data-tick="${idx}" d="M3 8.5L6.5 12L13 4.5" stroke="#22c55e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="18" stroke-dashoffset="18"/>
             </svg>
           </div>
           <div class="check-text">${esc(txt)}</div>
@@ -662,7 +841,10 @@
         const c = (b.color && String(b.color).startsWith("#")) ? b.color : colors[idx % 4];
         return `
           <div class="badge-tile" data-stagger="${idx}">
-            <div class="badge-dot" style="background:${c}; color:${c};"></div>
+            <div class="badge-dot-wrap" style="color:${c};">
+              <div class="badge-ring" data-ring="${idx}"></div>
+              <div class="badge-dot" style="background:${c}; color:${c};"></div>
+            </div>
             <div>
               <div class="badge-lbl">${esc(b.label || "")}</div>
               <div class="badge-val">${esc(b.status || "")}</div>
@@ -676,7 +858,7 @@
         <div class="card-title">${esc(d.title || DATA.displayName)}</div>
         <div class="card-sub">${esc(d.subtitle || "Drop your thoughts in the comments below")}</div>
         <div class="cta-row">
-          <div class="cta-btn">${esc(d.cta_label || ("Follow " + DATA.handle))}</div>
+          <div class="cta-btn">${esc(d.cta_label || ("Follow " + DATA.handle))}<div class="cta-btn-shine" id="cta-shine"></div></div>
           <div class="cta-meta">${esc(metaLbl)}</div>
         </div>
       `;
@@ -692,6 +874,7 @@
             <div class="mac-dot green"></div>
           </div>
           <div class="mac-eyebrow">${eyebrow}</div>
+          <div class="mac-header-glow" id="header-glow"></div>
         </div>
         <div class="mac-body">${body}</div>
       </div>`;
@@ -758,31 +941,35 @@
     waveEl.style.left = curWC[0] + "px";
     waveEl.style.top = curWC[1] + "px";
 
-    // 2) Pixel-locked 4-state Dev lip sync (CLOSED -> HALF -> ROUND O -> OPEN)
+    // 2) Pixel-locked 4-state Dev lip sync driven by voice energy + syllable derivative slope
+    const prevD = DATA.devEnv[Math.max(0, fi - 1)] || 0;
+    const nextD = DATA.devEnv[Math.min(DATA.devEnv.length - 1, fi + 1)] || 0;
+    const slope = nextD - prevD;
     const showThumbs = (targetDevPose === "thumbs_up" && Boolean(devPoseEls.thumbs_up));
     let halfA = 0, roundA = 0, openA = 0;
-    if (!showThumbs && dEnv > 0.10) {
-      // Deterministic vowel cycle modulates between open & rounded 'O' shapes naturally
-      const vowelCycle = 0.5 + 0.5 * Math.sin(t * 7.8 + turn.index * 1.9);
-      const isRoundVowel = hasRoundO && vowelCycle > 0.62 && dEnv > 0.26 && dEnv < 0.80;
-      if (dEnv <= 0.36) {
-        halfA = (dEnv - 0.10) / 0.26;
-      } else if (isRoundVowel) {
-        halfA = 0.35;
-        roundA = Math.min(1, (dEnv - 0.26) / 0.28);
+    if (!showThumbs && dEnv > 0.09) {
+      // Sustained mid-energy plateaus glide into rounded 'O'; rising/peak energy snaps open; falling dips close crisply
+      const isSustainedMid = hasRoundO && dEnv > 0.28 && dEnv < 0.78 && Math.abs(slope) < 0.065 && (Math.sin(t * 6.4 + turn.index * 1.7) > 0.15);
+      if (dEnv <= 0.34 || (slope < -0.09 && dEnv < 0.56)) {
+        halfA = Math.min(1, (dEnv - 0.09) / 0.25);
+      } else if (isSustainedMid) {
+        halfA = 0.28;
+        roundA = Math.min(1, (dEnv - 0.26) / 0.26);
         openA = 0.0;
-      } else if (dEnv <= 0.74) {
-        const u = (dEnv - 0.36) / 0.38;
-        halfA = 1.0 - 0.3 * u;
-        openA = u;
+      } else if (dEnv <= 0.70) {
+        const u = (dEnv - 0.34) / 0.36;
+        halfA = 1.0 - 0.35 * u;
+        openA = Math.min(1, u * (slope >= 0 ? 1.12 : 0.85));
       } else {
-        halfA = 0.6;
+        halfA = 0.5;
         openA = 1.0;
       }
     }
     mouthHalfEl.style.opacity = halfA.toFixed(3);
     mouthRoundOEl.style.opacity = roundA.toFixed(3);
     mouthOpenEl.style.opacity = openA.toFixed(3);
+    // Subtle jaw/chin drop shadow synced to open mouth depth
+    chinShadow.style.opacity = (openA * 0.65 + roundA * 0.35).toFixed(3);
 
     // 3) Independent smoothstep Dev eye blinks (~0.28s every ~3.8s, skipped on thumbs_up)
     const bp = (t + 0.65) % 3.8;
@@ -816,32 +1003,54 @@
       }
     });
 
-    // 5) Orb 9-bar glowing cyan waveform vs calm flat line
+    // 5) Orb 9-bar glowing cyan waveform vs calm flat line + curved visor sheen
     if (oEnv < 0.04) {
       idleLine.style.opacity = "0.96";
       waveEl.style.opacity = "0";
+      orbVisorSheen.style.opacity = "0.14";
     } else {
       idleLine.style.opacity = "0";
       waveEl.style.opacity = "1";
+      orbVisorSheen.style.opacity = (0.32 + oEnv * 0.48).toFixed(3);
       for (let bi = 0; bi < 9; bi++) {
         const osc = 0.52 + 0.48 * Math.abs(Math.sin(t * 17.5 + bi * 0.95));
         const h = Math.max(4, wmh * oEnv * taper[bi] * osc);
         barEls[bi].style.height = h.toFixed(1) + "px";
       }
     }
+    const vSheenPos = -50 + ((t * 0.35) % 1.0) * 200;
+    orbVisorSheenBar.style.left = vSheenPos.toFixed(1) + "%";
 
-    // 6) Smooth floating-point sub-pixel camera zoom (zero audio bob!)
+    // 6) Smooth cinematic camera zoom + micro operator drift + rack-focus blur on shot switches
     const camKey = cameras[turn.camera] ? turn.camera : "wide";
     const cam = cameras[camKey];
-    const z = cam.zoom_start + (cam.zoom_end - cam.zoom_start) * turnProg;
+    const z = cam.zoom_start + (cam.zoom_end - cam.zoom_start) * easeOutCubic(turnProg);
     const cropW = 1080 / z;
     const cropH = 1920 / z;
-    const x0 = Math.max(0, Math.min(1080 - cropW, cam.cx * 1080 - cropW * 0.5));
-    const y0 = Math.max(0, Math.min(1920 - cropH, cam.cy * 1920 - cropH * 0.5));
+    const driftX = Math.sin(t * 0.55) * 2.2;
+    const driftY = Math.cos(t * 0.42) * 1.6;
+    const x0 = Math.max(0, Math.min(1080 - cropW, cam.cx * 1080 - cropW * 0.5 + driftX));
+    const y0 = Math.max(0, Math.min(1920 - cropH, cam.cy * 1920 - cropH * 0.5 + driftY));
     cameraEl.style.transform = `scale(${z.toFixed(5)}) translate3d(${(-x0).toFixed(3)}px, ${(-y0).toFixed(3)}px, 0)`;
 
-    // 7) Subtle atmospheric breathing & floating dust motes
-    ambientGlow.style.opacity = (0.78 + 0.22 * Math.sin(t * 1.4)).toFixed(3);
+    const prevTurn = turn.index > 0 ? DATA.turns[turn.index - 1] : null;
+    const camChanged = prevTurn && (prevTurn.camera !== turn.camera);
+    if (camChanged && turnAge < 0.28) {
+      const f = 1 - easeOutCubic(turnAge / 0.28);
+      cameraEl.style.filter = `blur(${(f * 5.2).toFixed(2)}px)`;
+      transitionShadow.style.opacity = (Math.sin((turnAge / 0.28) * Math.PI) * 0.85).toFixed(3);
+      transitionShadow.style.left = (-70 + (turnAge / 0.28) * 190).toFixed(1) + "%";
+    } else {
+      cameraEl.style.filter = "none";
+      transitionShadow.style.opacity = "0";
+    }
+
+    // 7) Dynamic 3D orb rim light, floor shadow breathing, ambient lamp glow & dust motes
+    orbRimLight.style.opacity = (0.16 + oEnv * 0.84).toFixed(3);
+    const shadowScale = 0.94 + 0.08 * Math.sin(t * 1.6);
+    orbFloorShadow.style.transform = `scaleX(${shadowScale.toFixed(3)})`;
+    orbFloorShadow.style.opacity = (0.68 + 0.22 * (1 - oEnv)).toFixed(3);
+    ambientGlow.style.opacity = (0.76 + 0.24 * Math.sin(t * 1.35)).toFixed(3);
     for (let i = 0; i < motes.length; i++) {
       const m = motes[i];
       const py = ((m.y - t * m.speed) % 1920 + 1920) % 1920;
@@ -849,7 +1058,7 @@
       m.el.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
     }
 
-    // 8) Glassmorphic macOS card swap + springy entrance + animated sheen sweep
+    // 8) Glassmorphic macOS card swap + blur-in spring entrance + animated micro-widgets
     if (turn.index !== currentTurnIdx) {
       currentTurnIdx = turn.index;
       cardSlot.innerHTML = buildCardHtml(turn);
@@ -857,15 +1066,37 @@
     const cardEl = document.getElementById("active-card");
     if (cardEl) {
       const enter = easeOutCubic(turnAge / 0.36);
-      const ySlide = (1 - enter) * -30;
-      const scale = 0.96 + 0.04 * enter;
+      const ySlide = (1 - enter) * -28;
+      const scale = 0.94 + 0.06 * enter;
+      const cBlur = (1 - enter) * 7;
       cardEl.style.opacity = enter.toFixed(3);
       cardEl.style.transform = `translate3d(0, ${ySlide.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+      cardEl.style.filter = cBlur > 0.15 ? `blur(${cBlur.toFixed(2)}px)` : "none";
+
+      // Razor-thin speaker-reactive header accent glow (amber for Dev, cyan for Bujji)
+      const hGlow = document.getElementById("header-glow");
+      if (hGlow) {
+        if (turn.speaker === "dev") {
+          hGlow.style.background = "linear-gradient(90deg, transparent 0%, #f59e0b 50%, transparent 100%)";
+          hGlow.style.boxShadow = "0 0 12px rgba(245, 158, 11, 0.85)";
+          hGlow.style.opacity = (0.35 + dEnv * 0.65).toFixed(3);
+        } else {
+          hGlow.style.background = "linear-gradient(90deg, transparent 0%, #2dd4bf 50%, transparent 100%)";
+          hGlow.style.boxShadow = "0 0 12px rgba(45, 212, 191, 0.85)";
+          hGlow.style.opacity = (0.35 + oEnv * 0.65).toFixed(3);
+        }
+      }
 
       const sheen = document.getElementById("card-sheen");
       if (sheen) {
-        const sp = -45 + Math.min(1.0, turnAge / 1.4) * 195;
+        const sp = -45 + Math.min(1.0, turnAge / 1.35) * 195;
         sheen.style.left = sp.toFixed(1) + "%";
+      }
+
+      const ctaShine = document.getElementById("cta-shine");
+      if (ctaShine) {
+        const csp = -45 + ((t * 0.85) % 1.0) * 195;
+        ctaShine.style.left = csp.toFixed(1) + "%";
       }
 
       const heroProg = document.getElementById("hero-prog");
@@ -882,6 +1113,32 @@
         const p = easeOutCubic((turnAge - delay) / 0.32);
         el.style.opacity = p.toFixed(3);
         el.style.transform = `translate3d(0, ${((1 - p) * 16).toFixed(1)}px, 0)`;
+      }
+
+      const sbars = cardEl.querySelectorAll("[data-sbar]");
+      for (let i = 0; i < sbars.length; i++) {
+        const el = sbars[i];
+        const parts = el.getAttribute("data-sbar").split(":");
+        const delay = 0.14 + Number(parts[0]) * 0.09 + Number(parts[1]) * 0.05;
+        const p = easeOutCubic((turnAge - delay) / 0.42);
+        const targetH = Number(el.getAttribute("data-target-h") || 16);
+        el.style.height = Math.max(4, targetH * p).toFixed(1) + "px";
+      }
+
+      const ticks = cardEl.querySelectorAll("[data-tick]");
+      for (let i = 0; i < ticks.length; i++) {
+        const el = ticks[i];
+        const delay = 0.18 + Number(el.getAttribute("data-tick")) * 0.11;
+        const p = easeOutCubic((turnAge - delay) / 0.30);
+        el.setAttribute("stroke-dashoffset", (18 * (1 - p)).toFixed(2));
+      }
+
+      const rings = cardEl.querySelectorAll("[data-ring]");
+      for (let i = 0; i < rings.length; i++) {
+        const el = rings[i];
+        const ph = ((t * 1.15 + Number(el.getAttribute("data-ring")) * 0.35) % 1.0);
+        el.style.transform = `scale(${(0.85 + ph * 0.95).toFixed(3)})`;
+        el.style.opacity = ((1 - ph) * 0.72).toFixed(3);
       }
     }
 
